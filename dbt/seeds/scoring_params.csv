@@ -1,0 +1,13 @@
+param,value,description
+multi_signal_bonus,0.10,Timing points are multiplied by 1 + this x (number of distinct timing signal types - 1)
+ceo_leader_factor,0.75,A new CEO counts 15 of the 20 new-leader points (CIO / COO / CFO / Head of ... count 20)
+hiring_half_role_factor,0.5,"Corporate finance / accounting, tax and general IT / software roles count half"
+hiring_intern_factor,0.25,Interns and internship programs count a quarter (and never lead an opener)
+hiring_second_role_factor,0.5,The 2nd relevant role adds 50% of its points
+hiring_more_roles_factor,0.25,"The 3rd and later roles add 25% each; hiring is capped at its weight (40)"
+low_confidence_hiring_cap,25,Hiring points from jobs with no posted date (all low confidence) are capped at 25
+acceleration_bonus,0.10,"Signals picking up: +10% of timing when the last 30 days hold at least 2 signals and 2x the firm's 180-day monthly average"
+acceleration_ratio,2.0,Last-30-day signals must be this many times the 180-day monthly average
+acceleration_min_signals,2,At least this many signals in the last 30 days
+combo_capital_bonus,0.15,"Fund close or raise + hiring: deploying new capital"
+combo_leader_bonus,0.15,"New leader + hiring: a new leader building a team"

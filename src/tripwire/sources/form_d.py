@@ -1,0 +1,283 @@
+"""Private fund raises from SEC Form D (free; found through EDGAR full-text search).
+
+A Form D is filed within 15 days of a fund's first sale and amended as it raises more.
+  new Form D                          -> fund_raise ("has raised $X for a new fund so far")
+  Form D/A with more sold than before -> fund_raise ("raised another $Z for its fund")
+  Form D/A with no change             -> other (routine annual amendment, not a signal)
+Only filings whose issuer name starts with the firm's name count, so a fund that merely
+mentions the firm in its text does not.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from tripwire.config import normalize_name
+from tripwire.http import HttpClient
+from tripwire.models import Company, Event
+from tripwire.sources.domains import GENERIC_WORDS
+
+EFTS = "https://efts.sec.gov/LATEST/search-index"
+WINDOW_DAYS = 90
+_LEGAL = (
+    ", inc.",
+    ", inc",
+    " inc.",
+    " inc",
+    " corp.",
+    " corp",
+    " corporation",
+    ", llc",
+    " llc",
+    ", l.p.",
+    " l.p.",
+    " lp",
+    " co.",
+    " trust",
+    " /ma/",
+    " /tx/",
+    " /new/",
+)
+
+
+@dataclass
+class FormD:
+    entity: str
+    cik: str
+    accession: str
+    form: str
+    filed: str
+    offering: int | None
+    sold: int | None
+    previous_accession: str | None
+    industry: str | None
+    fund_type: str | None
+
+
+def search_name(name: str) -> str:
+    """'KIMCO REALTY CORP' -> 'KIMCO REALTY' (what fund names usually start with)."""
+    n = name.strip()
+    low = n.lower()
+    for suffix in _LEGAL:
+        if low.endswith(suffix):
+            n, low = n[: -len(suffix)].strip(" ,"), low[: -len(suffix)].strip(" ,")
+    return n
+
+
+_BRAND_DROP = {
+    "capital",
+    "partners",
+    "management",
+    "investments",
+    "investment",
+    "advisors",
+    "properties",
+    "realty",
+    "real",
+    "estate",
+    "asset",
+    "global",
+    "us",
+    "america",
+}
+REAL_ESTATE_INDUSTRIES = {
+    "Pooled Investment Fund",
+    "REITS and Finance",
+    "Commercial",
+    "Residential",
+    "Other Real Estate",
+    "Construction",
+}
+
+
+_LEGAL_FORMS = re.compile(r"\b(inc|incorporated|corp|corporation|co|company|llc|lp|l p|ltd|plc)\b")
+
+
+# Words in a fund's name that a real-estate manager's fund wouldn't carry (brand matches only).
+_NOT_REAL_ESTATE = re.compile(
+    r"\b(agribusiness|rbic|sbic|venture|biotech|crypto|digital assets|growth equity)\b", re.I
+)
+
+
+def _lite(name: str) -> str:
+    """Lowercase, punctuation removed, only legal forms stripped ('Redwood Trust Inc' -> 'redwood trust')."""
+    s = re.sub(r"[^a-z0-9 ]+", " ", name.lower())
+    return " ".join(_LEGAL_FORMS.sub(" ", s).split())
+
+
+def issuer_matches(firm: str, issuer: str) -> bool:
+    f, i = normalize_name(firm), normalize_name(issuer)
+    if not f or not (i == f or i.startswith(f + " ")):
+        return False
+    if len(f.split()) == 1:
+        # One distinctive word ("redwood") is too ambiguous on its own: require the firm's name
+        # as written, minus legal forms ("redwood trust"), so "Redwood Lakemore Road LLC" fails.
+        fl, il = _lite(firm), _lite(issuer)
+        return il == fl or il.startswith(fl + " ")
+    return True
+
+
+def brand(firm: str) -> str | None:
+    """'Starwood Capital Group' -> 'starwood'. None if too generic to search safely."""
+    words = normalize_name(firm).split()
+    while words and words[-1] in _BRAND_DROP:
+        words.pop()
+    b = " ".join(words)
+    if not words or b == normalize_name(firm):
+        return None  # nothing to strip: the full-name search already covered it
+    if len(words) == 1 and len(words[0]) < 7:
+        return None  # e.g. "origin": would match unrelated funds
+    if words[0] in GENERIC_WORDS:
+        return None  # e.g. "healthcare" or "american strategic": matches strangers
+    return b
+
+
+def _num(text: str | None) -> int | None:
+    try:
+        return int(float(text)) if text not in (None, "") else None
+    except ValueError:
+        return None  # e.g. "Indefinite"
+
+
+def parse_form_d(xml_text: str) -> dict:
+    root = ET.fromstring(xml_text)
+    vals: dict[str, str] = {}
+    for el in root.iter():
+        tag = el.tag.split("}")[-1]
+        if tag not in vals and el.text and el.text.strip():
+            vals[tag] = el.text.strip()
+    return {
+        "entity": vals.get("entityName", ""),
+        "form": vals.get("submissionType", "D"),
+        "offering": _num(vals.get("totalOfferingAmount")),
+        "sold": _num(vals.get("totalAmountSold")),
+        "previous_accession": vals.get("previousAccessionNumber"),
+        "industry": vals.get("industryGroupType"),
+        "fund_type": vals.get("investmentFundType"),
+    }
+
+
+def doc_url(cik: str, accession: str, rendered: bool = False) -> str:
+    folder = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}"
+    return f"{folder}/xslFormDX01/primary_doc.xml" if rendered else f"{folder}/primary_doc.xml"
+
+
+def _search(http: HttpClient, phrase: str, today: date, days: int = WINDOW_DAYS) -> list[dict]:
+    r = http.get(
+        EFTS,
+        source="edgar",
+        ttl_hours=24,
+        params={
+            "q": f'"{phrase}"',
+            "forms": "D",
+            "dateRange": "custom",
+            "startdt": (today - timedelta(days=days)).isoformat(),
+            "enddt": today.isoformat(),
+        },
+    )
+    return r.json().get("hits", {}).get("hits", []) if r.ok else []
+
+
+def find_filings(
+    http: HttpClient, firm: str, today: date, days: int = WINDOW_DAYS
+) -> list[tuple[str, str, str, str, bool]]:
+    """[(issuer cik, accession, form, file date, matched_by_brand)] whose issuer starts with the
+    firm's name, or failing that its brand (then the caller also checks the industry)."""
+    for phrase, by_brand in ((search_name(firm), False), (brand(firm), True)):
+        if not phrase:
+            continue
+        out = []
+        for hit in _search(http, phrase, today, days):
+            src = hit["_source"]
+            for display, cik in zip(
+                src.get("display_names", []), src.get("ciks", []), strict=False
+            ):
+                issuer = display.split("  (CIK")[0]
+                ok = issuer_matches(phrase if by_brand else firm, issuer)
+                if ok:
+                    out.append(
+                        (
+                            cik,
+                            hit["_id"].split(":")[0],
+                            src.get("form", "D"),
+                            src.get("file_date", ""),
+                            by_brand,
+                        )
+                    )
+                    break
+        if out:
+            return out
+    return []
+
+
+def _money(n: int | None) -> str:
+    if n is None:
+        return "undisclosed"
+    return f"${n / 1e9:.2f}B" if n >= 1e9 else f"${n / 1e6:.1f}M" if n >= 1e6 else f"${n:,}"
+
+
+def _target(offering: int | None) -> str:
+    """Plain words a reader can't misread: '$3.00B target' or 'target undisclosed'."""
+    return "target undisclosed" if offering is None else f"{_money(offering)} target"
+
+
+def company_events(
+    http: HttpClient, c: Company, today: date, days: int = WINDOW_DAYS
+) -> list[Event]:
+    events = []
+    for cik, accession, form, filed, by_brand in find_filings(http, c.name, today, days):
+        r = http.get(doc_url(cik, accession), source="edgar", ttl_hours=None)
+        if not r.ok:
+            continue
+        d = parse_form_d(r.text)
+        single_word = len(normalize_name(c.name).split()) == 1
+        if (by_brand or single_word) and d["industry"] not in REAL_ESTATE_INDUSTRIES:
+            continue  # loose matches must at least be a fund / real-estate issuer
+        if by_brand and d["fund_type"] in ("Venture Capital Fund", "Hedge Fund"):
+            continue  # real-estate managers don't raise these; a brand collision ("Granite Creek")
+        if by_brand and _NOT_REAL_ESTATE.search(d["entity"]):
+            continue  # "Granite Creek RBIC Agribusiness" is not Granite REIT's fund
+        if re.search(r"\ba series of\b", d["entity"], re.I):
+            continue  # series-LLC SPVs on crowdfunding platforms, not the firm's own funds
+        amendment = form.upper().endswith("/A")
+        label, headline = "fund_raise", ""
+        if not amendment and not d["sold"]:
+            headline = f"{d['entity']} launched a new fund ({_target(d['offering'])})"
+        elif not amendment:
+            headline = (
+                f"{d['entity']} has raised {_money(d['sold'])} for a new fund so far "
+                f"({_target(d['offering'])})"
+            )
+        else:
+            prev_sold = None
+            if d["previous_accession"]:
+                p = http.get(doc_url(cik, d["previous_accession"]), source="edgar", ttl_hours=None)
+                prev_sold = parse_form_d(p.text)["sold"] if p.ok else None
+            if d["sold"] is not None and prev_sold is not None and d["sold"] > prev_sold:
+                headline = (
+                    f"{d['entity']} raised another {_money(d['sold'] - prev_sold)} for its fund "
+                    f"({_money(d['sold'])} raised so far; {_target(d['offering'])})"
+                )
+            else:
+                label = "other"
+                headline = f"{d['entity']} updated its fund filing (no new capital reported)"
+        events.append(
+            Event(
+                company_key=c.key,
+                source="form_d",
+                item_kind="form_d_amendment" if amendment else "form_d",
+                headline=headline,
+                source_url=doc_url(cik, accession, rendered=True),
+                event_date=filed,
+                label=label,
+                classifier="rule",
+                detail=json.dumps(
+                    {k: d[k] for k in ("entity", "offering", "sold", "industry", "fund_type")}
+                ),
+            )
+        )
+    return events

@@ -1,0 +1,48 @@
+# --- secrets ---
+.env
+.env.*
+!.env.example
+
+# --- private configs: only the generic example is public ---
+config/*.yaml
+!config/example.yaml
+data/seeds/companies_*.csv
+!data/seeds/companies_example.csv
+
+# --- local data (cache, database, real people) ---
+data/cache/
+data/exports/
+data/labels/
+data/imports/
+data/logs/
+data/tune_backups/
+data/*.duckdb
+data/*.duckdb.wal
+
+# --- dbt ---
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+logs/
+
+# --- python ---
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# --- dagster ---
+.dagster/
+orchestration/.dagster_home/
+
+# --- node / dashboard ---
+node_modules/
+dashboard/.next/
+dashboard/out/
+.vercel/
+
+# --- os ---
+.DS_Store

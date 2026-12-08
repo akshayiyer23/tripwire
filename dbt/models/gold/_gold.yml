@@ -1,0 +1,106 @@
+version: 2
+
+models:
+  - name: run_history
+    columns:
+      - name: run_id
+        data_tests: [unique, not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [success, failed, running]
+
+  - name: account_signals
+    description: Every timing signal (hiring + events) with the date it is scored by.
+    columns:
+      - name: signal_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [hiring, acquisition_or_fund_close, new_leader]
+      - name: source_url
+        data_tests: [not_null]
+      - name: effective_date
+        data_tests: [not_null]
+      - name: date_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [posted, first_seen, assumed_age, event]
+      - name: confidence
+        description: low when a job has no posted date (scored at an assumed age)
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [high, normal, low]
+
+  - name: account_signal_points
+    description: Every signal inside its look-back with its decayed points (all of them, not just the best).
+    columns:
+      - name: signal_id
+        data_tests: [not_null]
+      - name: points
+        data_tests: [not_null]
+      - name: source_url
+        data_tests: [not_null]
+
+  - name: account_explanations
+    description: Plain-English why-now and score breakdown for every account.
+    columns:
+      - name: company_id
+        data_tests: [unique, not_null]
+      - name: score_breakdown
+        data_tests: [not_null]
+
+  - name: feedback_stats
+    description: Acceptance rate per signal type and pattern, from your latest verdict per firm.
+    columns:
+      - name: feature
+        data_tests: [not_null]
+      - name: accept_rate
+        data_tests: [not_null]
+
+  - name: account_timing
+    description: Strongest decayed signal per account per type, inside the look-back.
+    columns:
+      - name: company_id
+        data_tests: [not_null]
+      - name: signal_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [hiring, acquisition_or_fund_close, new_leader]
+      - name: points
+        data_tests: [not_null]
+      - name: source_url
+        data_tests: [not_null]
+
+  - name: account_fit
+    description: Fit score, gate and the reason, per account per config.
+    columns:
+      - name: company_id
+        data_tests: [unique, not_null]
+      - name: fit_score
+        data_tests: [not_null]
+
+  - name: account_scores
+    description: Final score, tier and rank per account per config.
+    columns:
+      - name: company_id
+        data_tests: [unique, not_null]
+      - name: score
+        data_tests: [not_null]
+      - name: tier
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [A, B, C]
+
+  - name: digest_top
+    description: The attention budget, the accounts that go in the morning digest.
+    columns:
+      - name: company_id
+        data_tests: [unique, not_null]

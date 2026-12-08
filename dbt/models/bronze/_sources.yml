@@ -1,0 +1,25 @@
+version: 2
+
+# Bronze = raw rows exactly as Python wrote them. dbt never modifies these tables.
+sources:
+  - name: bronze
+    schema: bronze
+    tables:
+      - name: raw_companies
+        description: Company universe snapshot per config (EDGAR + seed CSV, exclusions applied).
+      - name: raw_runs
+        description: One row per pipeline run (counts, cost, runtime, status).
+      - name: raw_hiring_checks
+        description: One row per company per run from the hiring waterfall.
+      - name: raw_job_postings
+        description: Every posting seen, append-only (for first-seen dates).
+      - name: raw_events
+        description: Every labeled event from 8-Ks, Form D, newsrooms and PR Newswire, append-only.
+      - name: raw_config
+        description: Scoring settings per config (types, size range, fit threshold, look-backs, budget).
+      - name: raw_overrides
+        description: Facts found outside EDGAR (domains, ATS boards, leader effective dates). Latest row wins.
+      - name: raw_feedback
+        description: Your accept / dismiss verdicts with a snapshot of the account at the time (Stage 8).
+      - name: raw_discovered
+        description: Firms tripwire discover found outside the universe, one row per firm per run (companies only).

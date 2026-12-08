@@ -1,0 +1,73 @@
+"""Lookup verdicts, the 7-day cache and privacy, on made-up companies."""
+
+import json
+from datetime import date, timedelta
+
+from tripwire import lookup as lk
+from tripwire.config import Config, Seller
+
+CFG = Config(name="t", seller=Seller(pitch="x"))
+
+
+def v(**kw):
+    base = dict(fit_gate=True, fit_reason="", firm_type="reit", us=True, tier="B", has_us_signal=True,
+                score=45.0, b_cutoff=37)  # fmt: skip
+    return lk.verdict(**(base | kw))
+
+
+def test_verdicts():
+    assert v()[0] == "PURSUE NOW"
+    assert v(tier="C", score=20)[0] == "WATCH" and "20 vs 37" in v(tier="C", score=20)[1][0]
+    assert v(has_us_signal=False, tier="C")[0] == "WATCH"
+    assert v(firm_type="non_cre", fit_gate=False)[0] == "NOT A FIT"
+    assert v(firm_type="cre_broker")[0] == "NOT A FIT"  # a broker never fits, whatever it scores
+    assert v(us=False)[0] == "NOT A FIT"
+    assert (
+        v(fit_gate=False, fit_reason="excluded focus: towers")[1][-1]
+        == "Fit check: excluded focus: towers."
+    )
+
+
+def result(**kw):
+    base = dict(query="Acme Harbor", name="Acme Harbor REIT", domain="acmeharbor.com", cik=None, hq_state="IL",
+                firm_type="reit", in_universe=False, verdict="WATCH", reasons=["Fits the ICP."],
+                as_of=date.today().isoformat())  # fmt: skip
+    return lk.LookupResult(**(base | kw))
+
+
+def test_cache_is_reused_for_seven_days_then_dropped(tmp_path, monkeypatch):
+    monkeypatch.setattr(lk, "CACHE", tmp_path)
+    r = result(
+        signals=[
+            lk.SignalOut("Deal / fund", "Acme bought a warehouse", "$40.0M", "2026-11-01", "u", 9.0)
+        ]
+    )
+    lk.to_cache(CFG, r, None)
+    hit = lk.from_cache(CFG, "acme harbor", None, date.today())  # the same name, any case
+    assert hit and hit.cached and hit.signals[0].amount == "$40.0M"
+    assert (
+        lk.from_cache(CFG, "Acme Harbor", "other.com", date.today()) is None
+    )  # a different --domain
+    assert lk.from_cache(CFG, "Acme Harbor", None, date.today() + timedelta(days=8)) is None
+
+
+def test_json_shape_for_the_worker_and_no_people():
+    data = json.loads(result(hiring_roles=["Asset Manager"]).to_json())
+    for key in ("verdict", "reasons", "score", "tier", "signals", "hiring_roles", "could_not_check",
+                "rank_today", "seconds", "cost_usd", "cached"):  # fmt: skip
+        assert key in data
+    assert not any(k in data for k in ("buyer", "buyer_name", "people", "person", "email"))
+
+
+def test_render_lists_what_could_not_be_checked():
+    text = lk.render(result(could_not_check=["hiring: careers page blocked by robots.txt"]))
+    assert "What I couldn't check" in text and "robots.txt" in text and "Apollo 0" in text
+
+
+def test_sec_entity_match_is_strict():
+    from tripwire.config import normalize_name as n
+
+    assert lk.same_entity(n("Bridge Investment Group"), n("Bridge Investment Group Holdings Inc."))
+    assert lk.same_entity(n("UDR"), n("UDR, Inc."))
+    assert not lk.same_entity(n("Notion"), n("Notion Capital III LP"))  # a different firm
+    assert not lk.same_entity(n("Bridge"), n("Bridge Investment Group Holdings Inc."))

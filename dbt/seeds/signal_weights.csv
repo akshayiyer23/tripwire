@@ -1,0 +1,5 @@
+signal_type,weight,half_life_days,decays,unknown_age_days,description
+hiring,40,30,true,30,Open roles matching the config keywords (lookback from config)
+acquisition_or_fund_close,30,45,true,,Bought property or a company (8-K / news) or raised / closed a fund (Form D / news)
+new_leader,20,60,true,,Appointed to one of the config's leader titles (8-K Item 5.02 / news)
+fit,10,,false,,Company type and size match the ICP (never decays)

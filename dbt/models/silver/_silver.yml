@@ -1,0 +1,127 @@
+version: 2
+
+models:
+  - name: stg_companies
+    description: Deduplicated company universe, one row per company per config.
+    columns:
+      - name: company_id
+        data_tests: [unique, not_null]
+      - name: config_name
+        data_tests: [not_null]
+      - name: name
+        data_tests: [not_null]
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [edgar, seed, discovery]
+      - name: company_type
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company_types')
+                field: company_type
+      - name: domain_via
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [seed, edgar_8k, wikidata, clay, site_check, given]
+
+  - name: stg_hiring_checks
+    description: Latest hiring-waterfall outcome per company per config.
+    columns:
+      - name: company_id
+        data_tests: [unique, not_null]
+      - name: hiring_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [checked, externally_managed, unchecked]
+      - name: layer
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0_externally_managed, 1_job_board_api, 2_enterprise_ats, 3_jsonld,
+                         4_haiku, 5_clay, 7_apollo]
+
+  - name: stg_job_postings
+    description: Distinct job postings with a source URL and a signal date.
+    columns:
+      - name: posting_id
+        data_tests: [unique, not_null]
+      - name: source_url
+        description: Where we read the posting. No source = no signal.
+        data_tests: [not_null]
+      - name: signal_date
+        data_tests: [not_null]
+      - name: date_kind
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [posted, first_seen]
+
+  - name: stg_events
+    description: Every labeled event (8-K, Form D, newsroom, PR Newswire), one row per distinct event.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [edgar_8k, form_d, newsroom, prnewswire, clay]
+      - name: weight_factor
+        description: 1.0, or 0.5 for capital to redeploy or a leader change that takes effect months from now.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1.0, 0.5]
+      - name: geography
+        description: The country the source gave (Clay imports), else null.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [US, non-US, unknown]
+      - name: label
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [acquisition, disposition, capital_redeploy, fund_close, fund_raise, new_leader, other]
+
+  - name: stg_event_signals
+    description: Events that count as buying signals, each with a source URL and a date.
+    columns:
+      - name: signal_id
+        data_tests: [unique, not_null]
+      - name: signal_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [acquisition_or_fund_close, new_leader]
+      - name: source_url
+        data_tests: [not_null]
+      - name: signal_date
+        data_tests: [not_null]
+
+  - name: stg_discovered
+    description: Latest discovery verdict per firm (accepted / review / rejected / deferred), with first_seen.
+    columns:
+      - name: candidate_key
+        data_tests: [not_null]
+      - name: name
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [accepted, review, rejected, deferred]
+      - name: reason
+        data_tests: [not_null]
+      - name: first_seen
+        data_tests: [not_null]

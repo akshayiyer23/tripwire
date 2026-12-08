@@ -1,0 +1,27 @@
+name,domain,company_type,employees,hq_state,ticker,careers_url,notes
+Harrison Street,harrisonst.com,re_investment_manager,,IL,,,
+Origin Investments,origininvestments.com,re_investment_manager,,IL,,,
+ACORE Capital,acorecapital.com,cre_lender,,,,,
+Walker & Dunlop,walkerdunlop.com,cre_lender,,MD,WD,,public; SIC is not 6798 so it is seeded here
+Ladder Capital,laddercapital.com,cre_lender,,NY,LADR,,mortgage REIT
+Crow Holdings,crowholdings.com,re_investment_manager,,TX,,,
+Rockpoint,rockpoint.com,re_private_equity,,MA,,,
+Heitman,heitman.com,re_investment_manager,,IL,,,
+Clarion Partners,clarionpartners.com,re_investment_manager,,NY,,,
+Stockbridge,stockbridge.com,re_investment_manager,,CA,,,
+DivcoWest,divcowest.com,re_private_equity,,CA,,,
+Jamestown,jamestownlp.com,re_investment_manager,,GA,,,
+Tishman Speyer,tishmanspeyer.com,re_investment_manager,,NY,,,
+Brightshore,brightshore.com,re_private_equity,,NY,,,formerly GTIS Partners (gtispartners.com redirects here)
+Berkadia,berkadia.com,cre_lender,,NY,,,
+Greystone,greystone.com,cre_lender,,NY,,,
+Walton Street Capital,waltonst.com,re_private_equity,,IL,,,
+Starwood Capital Group,starwoodcapital.com,re_private_equity,,FL,,,
+LaSalle Investment Management,lasalle.com,re_investment_manager,,IL,,,
+Hines,hines.com,re_investment_manager,,TX,,,
+Waterton,waterton.com,re_investment_manager,,IL,,,
+Pretium,pretium.com,re_private_equity,,NY,,,
+Lument,lument.com,cre_lender,,NY,,,
+Mesa West Capital,mesawest.com,cre_lender,,CA,,,
+Fundrise,fundrise.com,re_investment_manager,,DC,,,
+Kennedy Wilson,kennedywilson.com,re_investment_manager,,CA,,,no current ticker in SEC listings

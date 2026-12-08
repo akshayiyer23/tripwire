@@ -1,0 +1,25 @@
+version: 2
+
+seeds:
+  - name: signal_weights
+    description: Weight and half-life per signal type. Edit this file to retune the model.
+    columns:
+      - name: signal_type
+        data_tests: [unique, not_null]
+      - name: weight
+        data_tests: [not_null]
+  - name: tiers
+    description: >
+      Tier cut-offs, set from the real score distribution by `tripwire tiers:calibrate`
+      (A = 90th percentile, B = 60th, among firms with at least one live signal).
+    columns:
+      - name: tier
+        data_tests: [unique, not_null]
+  - name: company_types
+    columns:
+      - name: company_type
+        data_tests: [unique, not_null]
+  - name: scoring_params
+    columns:
+      - name: param
+        data_tests: [unique, not_null]

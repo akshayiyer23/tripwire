@@ -1,0 +1,36 @@
+{
+ "total": 3,
+ "jobPostings": [
+  {
+   "title": "Vice President, Project Manager",
+   "externalPath": "/job/Denver-CO-USA/Vice-President--Project-Manager_Req-2015",
+   "timeType": "Full time",
+   "locationsText": "4 Locations",
+   "postedOn": "Posted 2 Days Ago",
+   "bulletFields": [
+    "Req-2015"
+   ]
+  },
+  {
+   "title": "AVP, Project Manager",
+   "externalPath": "/job/Remote---USA/AVP--Project-Manager_Req-2016",
+   "timeType": "Full time",
+   "locationsText": "Remote - USA",
+   "postedOn": "Posted 5 Days Ago",
+   "bulletFields": [
+    "Req-2016"
+   ]
+  },
+  {
+   "title": "Vice President, Operations",
+   "externalPath": "/job/London-UK/Vice-President--Operations_Req-2018",
+   "timeType": "Full time",
+   "locationsText": "London, UK",
+   "postedOn": "Posted 11 Days Ago",
+   "bulletFields": [
+    "Req-2018"
+   ]
+  }
+ ],
+ "userAuthenticated": false
+}

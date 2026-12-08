@@ -1,0 +1,8 @@
+tripwire:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      # tripwire sets TRIPWIRE_DB to the absolute path of data/tripwire.duckdb
+      path: "{{ env_var('TRIPWIRE_DB', '../data/tripwire.duckdb') }}"
+      threads: 4

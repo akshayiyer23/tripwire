@@ -1,0 +1,63 @@
+# tripwire config: who you sell to, and what counts as a buying signal.
+# Copy this file to config/<your-name>.yaml (gitignored) and edit it. See README "Point it at your ICP".
+
+name: example
+description: US real estate investment firms (REITs, real estate PE, CRE lenders, investment managers)
+
+seller:
+  # One or two sentences. Used only to write the 2-line opener. Never sent anywhere else.
+  pitch: >-
+    Software that helps real estate investment teams move faster on deals and reporting.
+
+universe:
+  # Public REITs straight from SEC EDGAR (SIC 6798 = Real Estate Investment Trusts).
+  edgar_sic_codes: [6798]
+  # Only keep EDGAR companies that currently have a ticker (filters out thousands of dead shells).
+  edgar_require_ticker: true
+  # Your own list. The first rows are used by --pilot, so put the companies you care most about first.
+  seed_csvs:
+    - data/seeds/companies_example.csv
+  # Existing customers / do-not-contact. Matched on name (case-insensitive, punctuation ignored) or ticker.
+  exclude: []
+
+fit:
+  company_types: [reit, re_private_equity, cre_lender, re_investment_manager]
+  employees: { min: 100, max: 5000 }
+  min_fit: 0.5          # accounts below this fit score get a score of 0, no matter how noisy they are
+  exclude_business_focus: []   # e.g. [residential_mortgage, towers, data_centers]: read from each 10-K
+  overrides: {}                # manual calls by ticker or name, e.g. {ABC: poor}
+
+buyer_rules:            # buyer title depends on the signal; fallback only if none of these exist
+  deal_fund: [Chief Investment Officer, Head of Acquisitions, Head of Investments]
+  analyst_hiring: [Head of Acquisitions, Head of Asset Management, Executive Vice President Asset Management]
+  ops_data_hiring: [Chief Data Officer, Chief Technology Officer, Head of Data, Head of Technology,
+                    Chief Operating Officer]
+  fallback: [Chief Financial Officer, Chief Operating Officer]
+  # new_leader: the announced role itself (CFO, COO, CIO, ...), checked to still be in the seat
+
+signals:
+  hiring:
+    lookback_days: 60
+    keywords: [underwriting, acquisitions, asset management analyst, investment analyst, data, ai,
+               machine learning]
+    exclude_phrases: [data center, data entry, talent pool, talent community]
+  events:
+    lookback_days: 90
+  new_leader:
+    lookback_days: 180
+    titles: [head of data, chief data officer, head of ai, head of asset management,
+             chief investment officer, cio]
+
+output:
+  attention_budget: 5   # max accounts in the daily Slack digest
+  export_top_n: 25
+  pilot_size: 5
+
+sources:
+  form_d: true                  # SEC Form D private fund raises (free)
+  apollo_jobs_fallback: false   # paid-plan fallback when no public job board is found
+
+caps:
+  claude_usd: 0.50
+  apollo_people_calls: 25
+  apollo_jobs_calls: 20

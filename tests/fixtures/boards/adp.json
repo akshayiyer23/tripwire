@@ -1,0 +1,394 @@
+{
+ "jobRequisitions": [
+  {
+   "itemID": "9201245942491_1",
+   "postDate": "2026-12-01T01:15:00",
+   "requisitionLocations": [
+    {
+     "address": {
+      "cityName": "Irvine",
+      "countrySubdivisionLevel1": {
+       "codeValue": "CA"
+      },
+      "postalCode": "92614"
+     },
+     "aliasNames": [],
+     "nameCode": {
+      "shortName": " Irvine, CA, US"
+     }
+    }
+   ],
+   "requisitionTitle": "Sr. Sales Assistant"
+  },
+  {
+   "itemID": "9201245940371_1",
+   "postDate": "2026-12-01T01:12:00",
+   "requisitionLocations": [
+    {
+     "address": {
+      "cityName": "Mill Valley",
+      "countrySubdivisionLevel1": {
+       "codeValue": "CA"
+      },
+      "postalCode": "94941"
+     },
+     "aliasNames": [],
+     "nameCode": {
+      "shortName": " Mill Valley, CA, US"
+     }
+    },
+    {
+     "address": {
+      "cityName": "San Francisco",
+      "countrySubdivisionLevel1": {
+       "codeValue": "CA"
+      },
+      "postalCode": "94104"
+     },
+     "aliasNames": [],
+     "nameCode": {
+      "shortName": " San Francisco, CA, US"
+     }
+    }
+   ],
+   "requisitionTitle": "Sr. Sales Assistant"
+  },
+  {
+   "itemID": "9201261762998_1",
+   "postDate": "2026-11-11T04:07:00",
+   "requisitionLocations": [
+    {
+     "address": {
+      "cityName": "Englewood",
+      "countrySubdivisionLevel1": {
+       "codeValue": "CO"
+      },
+      "postalCode": "80112"
+     },
+     "aliasNames": [],
+     "nameCode": {
+      "shortName": " Englewood, CO, US"
+     }
+    }
+   ],
+   "requisitionTitle": "Database Engineer"
+  }
+ ],
+ "meta": {
+  "startSequence": 1,
+  "totalNumber": 14,
+  "links": [
+   {
+    "schema": "LOCATION",
+    "payLoadArguments": [
+     {
+      "argumentPath": "9151326934879_1",
+      "argumentValue": "Arizona"
+     },
+     {
+      "argumentPath": "9200793190857_1",
+      "argumentValue": "Arkansas"
+     },
+     {
+      "argumentPath": "9200769282882_1",
+      "argumentValue": "California"
+     },
+     {
+      "argumentPath": "9200769345467_1",
+      "argumentValue": "Charlotte, Charlotte, NC, US"
+     },
+     {
+      "argumentPath": "9201233456438_1",
+      "argumentValue": "Cherry Creek, Denver, CO, US"
+     },
+     {
+      "argumentPath": "2036464602_18773",
+      "argumentValue": "Colorado, Englewood, CO, US"
+     },
+     {
+      "argumentPath": "9200056275579_1",
+      "argumentValue": "Connecticut"
+     },
+     {
+      "argumentPath": "2649558:44",
+      "argumentValue": "Denver, Englewood, CO, US"
+     },
+     {
+      "argumentPath": "9200769424585_1",
+      "argumentValue": "District of Columbia"
+     },
+     {
+      "argumentPath": "9151327196794_1",
+      "argumentValue": "Florida, Hollywood, FL, US"
+     },
+     {
+      "argumentPath": "9200057472366_1",
+      "argumentValue": "Georgia"
+     },
+     {
+      "argumentPath": "9151326938182_1",
+      "argumentValue": "Idaho"
+     },
+     {
+      "argumentPath": "9200180592004_1",
+      "argumentValue": "Illinois"
+     },
+     {
+      "argumentPath": "9200769285062_1",
+      "argumentValue": "Indiana"
+     },
+     {
+      "argumentPath": "9200769285278_1",
+      "argumentValue": "Iowa"
+     },
+     {
+      "argumentPath": "2608794009_3316",
+      "argumentValue": "Irvine CA, Irvine, CA, US"
+     },
+     {
+      "argumentPath": "9201257617340_1",
+      "argumentValue": "Las Vegas, Las Vegas, NV, US"
+     },
+     {
+      "argumentPath": "5245297:1342",
+      "argumentValue": "Los Angeles CA, Los Angeles, CA, US"
+     },
+     {
+      "argumentPath": "9200744846039_1",
+      "argumentValue": "Maryland"
+     },
+     {
+      "argumentPath": "9200747870670_1",
+      "argumentValue": "Massachusetts, US"
+     },
+     {
+      "argumentPath": "9200769285857_1",
+      "argumentValue": "Michigan"
+     },
+     {
+      "argumentPath": "3606474:352",
+      "argumentValue": "Mill Valley CA, Mill Valley, CA, US"
+     },
+     {
+      "argumentPath": "9200356380166_1",
+      "argumentValue": "Minnesota, Minneapolis, MN, US"
+     },
+     {
+      "argumentPath": "9200793191175_1",
+      "argumentValue": "Missouri"
+     },
+     {
+      "argumentPath": "9201229788362_1",
+      "argumentValue": "Montana"
+     },
+     {
+      "argumentPath": "9200810578288_1",
+      "argumentValue": "Nevada"
+     },
+     {
+      "argumentPath": "9200120882489_1",
+      "argumentValue": "New Hampshire"
+     },
+     {
+      "argumentPath": "9200874819562_1",
+      "argumentValue": "New Jersey"
+     },
+     {
+      "argumentPath": "9200769286211_1",
+      "argumentValue": "New York, New York, NY, US"
+     },
+     {
+      "argumentPath": "9200769286439_1",
+      "argumentValue": "New York City, New York, NY, US"
+     },
+     {
+      "argumentPath": "9200622808037_1",
+      "argumentValue": "North Carolina, US"
+     },
+     {
+      "argumentPath": "9151326938190_1",
+      "argumentValue": "North Dakota"
+     },
+     {
+      "argumentPath": "9200769882889_1",
+      "argumentValue": "Northern California"
+     },
+     {
+      "argumentPath": "9151326935831_1",
+      "argumentValue": "Oregon, Lake Oswego, OR, US"
+     },
+     {
+      "argumentPath": "9201155265665_1",
+      "argumentValue": "Pennsylvania"
+     },
+     {
+      "argumentPath": "9201105016946_1",
+      "argumentValue": "Portland, Portland, OR, US"
+     },
+     {
+      "argumentPath": "9201184440476_1",
+      "argumentValue": "Remote Location, US"
+     },
+     {
+      "argumentPath": "9200170683996_1",
+      "argumentValue": "San Francisco, San Francisco, CA, US"
+     },
+     {
+      "argumentPath": "9200885690352_1",
+      "argumentValue": "South Carolina"
+     },
+     {
+      "argumentPath": "9200122159203_1",
+      "argumentValue": "South Dakota"
+     },
+     {
+      "argumentPath": "9200769883101_1",
+      "argumentValue": "Southern California"
+     },
+     {
+      "argumentPath": "9200744846410_1",
+      "argumentValue": "Tennessee"
+     },
+     {
+      "argumentPath": "9151326924665_1",
+      "argumentValue": "Texas, Dallas, TX, US"
+     },
+     {
+      "argumentPath": "1586553172536982_1",
+      "argumentValue": "Utah, US"
+     },
+     {
+      "argumentPath": "9200122209909_1",
+      "argumentValue": "Virginia"
+     },
+     {
+      "argumentPath": "9200451478503_1",
+      "argumentValue": "Washington, Seattle, WA, US"
+     },
+     {
+      "argumentPath": "9201189816969_1",
+      "argumentValue": "Wisconsin, US"
+     }
+    ]
+   },
+   {
+    "schema": "WORKER CATEGORY",
+    "payLoadArguments": [
+     {
+      "argumentPath": "1:128",
+      "argumentValue": "*Regular Full-Time"
+     },
+     {
+      "argumentPath": "1:129",
+      "argumentValue": "*Regular Part-Time"
+     },
+     {
+      "argumentPath": "72674:0003",
+      "argumentValue": "1099 Contractor"
+     },
+     {
+      "argumentPath": "5519131:117",
+      "argumentValue": "Agency Temp Full-Time"
+     },
+     {
+      "argumentPath": "9200772871774_1",
+      "argumentValue": "Intern - Part Time Non CA"
+     },
+     {
+      "argumentPath": "5519110:156",
+      "argumentValue": "Intern Full-Time"
+     },
+     {
+      "argumentPath": "273869345511_1",
+      "argumentValue": "Interns Full Time CA"
+     },
+     {
+      "argumentPath": "273869345626_1",
+      "argumentValue": "Interns Part Time CA"
+     },
+     {
+      "argumentPath": "4899071:117",
+      "argumentValue": "Involuntary"
+     },
+     {
+      "argumentPath": "4899010:123",
+      "argumentValue": "Involuntary"
+     },
+     {
+      "argumentPath": "3614326:127",
+      "argumentValue": "Other"
+     },
+     {
+      "argumentPath": "4899010:111",
+      "argumentValue": "Other"
+     },
+     {
+      "argumentPath": "4899101:130",
+      "argumentValue": "Temporary Full-Time"
+     },
+     {
+      "argumentPath": "4899101:132",
+      "argumentValue": "Temporary Part-Time"
+     },
+     {
+      "argumentPath": "4899074:106",
+      "argumentValue": "Voluntary"
+     },
+     {
+      "argumentPath": "3614325:143",
+      "argumentValue": "Voluntary"
+     }
+    ]
+   },
+   {
+    "schema": "JOB CLASS",
+    "payLoadArguments": [
+     {
+      "argumentPath": "64032446_7256",
+      "argumentValue": "1099 Contractor"
+     },
+     {
+      "argumentPath": "64032446_7262",
+      "argumentValue": "Agency Temp"
+     },
+     {
+      "argumentPath": "64032446_7254",
+      "argumentValue": "Analyst"
+     },
+     {
+      "argumentPath": "273906178573_1",
+      "argumentValue": "Associate"
+     },
+     {
+      "argumentPath": "273906758227_1",
+      "argumentValue": "Broker"
+     },
+     {
+      "argumentPath": "9200407598746_1",
+      "argumentValue": "Business Line Leader"
+     },
+     {
+      "argumentPath": "64032446_7257",
+      "argumentValue": "Executive"
+     },
+     {
+      "argumentPath": "64032446_7258",
+      "argumentValue": "Intern"
+     },
+     {
+      "argumentPath": "64032446_7260",
+      "argumentValue": "Managing Director"
+     },
+     {
+      "argumentPath": "64032446_7261",
+      "argumentValue": "Sr Vice President"
+     },
+     {
+      "argumentPath": "64032446_7263",
+      "argumentValue": "Vice President"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,47 @@
+name: daily
+
+# Weekday mornings: the full pipeline and the morning delivery for the PUBLIC example config.
+# The private pitch config never runs here; it runs on your own machine (scripts/daily_local.sh).
+on:
+  schedule:
+    # GitHub cron is UTC. 12:00 UTC = 7:00 ET in winter (EST) and 8:00 ET in summer (EDT).
+    - cron: "0 12 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SEC_USER_AGENT_EMAIL: ${{ secrets.SEC_USER_AGENT_EMAIL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --python 3.11
+      # Yesterday's database (for "changes since yesterday") and the HTTP cache (so a rerun is
+      # nearly free). Each run saves a new cache entry; the newest one is restored.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/cache
+            data/tripwire.duckdb
+          key: tripwire-example-${{ github.run_id }}
+          restore-keys: tripwire-example-
+      - name: Pipeline (sources -> bronze -> dbt)
+        run: uv run tripwire run --config example
+      - name: Morning delivery (Slack only if the SLACK_WEBHOOK_URL secret is set)
+        run: |
+          flags=""
+          if [ -n "$SLACK_WEBHOOK_URL" ]; then flags="--send-slack"; fi
+          uv run tripwire daily --config example $flags
+      # Fails the job (red X, and GitHub's failure email) if a job board or event source read
+      # fewer firms or events than its recent runs. Runs even if an earlier step failed.
+      - name: Run health check
+        if: always()
+        run: uv run tripwire health --config example

@@ -1,0 +1,61 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/divcowest/jobs/4360536009",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 4209356009,
+   "location": {
+    "name": "Austin, TX"
+   },
+   "metadata": null,
+   "id": 4360536009,
+   "updated_at": "2026-10-01T18:48:18-04:00",
+   "requisition_id": "86",
+   "title": "Associate, Investments",
+   "company_name": "DivcoWest",
+   "first_published": "2026-08-10T11:39:33-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/divcowest/jobs/4526358009",
+   "data_compliance": [
+    {
+     "type": "gdpr",
+     "requires_consent": false,
+     "requires_processing_consent": false,
+     "requires_retention_consent": false,
+     "retention_period": null,
+     "demographic_data_consent_applies": false
+    }
+   ],
+   "education": "education_required",
+   "internal_job_id": 4317447009,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "metadata": null,
+   "id": 4526358009,
+   "updated_at": "2026-11-30T15:49:18-05:00",
+   "requisition_id": "92",
+   "title": "Associate, Portfolio Management & Analytics",
+   "company_name": "DivcoWest",
+   "first_published": "2026-11-30T13:55:17-05:00",
+   "language": "en",
+   "application_deadline": null
+  }
+ ],
+ "meta": {
+  "total": 2
+ }
+}

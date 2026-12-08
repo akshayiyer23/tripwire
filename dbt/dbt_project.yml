@@ -1,0 +1,27 @@
+name: tripwire
+version: "0.1.0"
+config-version: 2
+profile: tripwire
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  config_name: example
+
+models:
+  tripwire:
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      +materialized: table
+
+seeds:
+  tripwire:
+    +schema: seeds

@@ -1,0 +1,7 @@
+{"fields": ["cik", "name", "ticker", "exchange"],
+ "data": [
+  [1497770, "Walker & Dunlop, Inc.", "WD", "NYSE"],
+  [1577670, "Ladder Capital Corp", "LADR", "NYSE"],
+  [1577670, "Ladder Capital Corp", "LADR-PA", "NYSE"],
+  [1801465, "AB Commercial Real Estate Income Fund, LLC", "ABCRE", "OTC"]
+ ]}

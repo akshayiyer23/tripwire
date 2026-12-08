@@ -1,0 +1,56 @@
+[
+ {
+  "categories": {
+   "commitment": "Full-Time",
+   "department": "Portfolio Accounting & Reporting",
+   "location": "Luxembourg",
+   "team": "Corporate",
+   "allLocations": [
+    "Luxembourg"
+   ]
+  },
+  "createdAt": 1796316661005,
+  "id": "344adbf9-6836-4909-bade-bfaa32a2b40b",
+  "text": "AIFM Risk Manager - Luxembourg",
+  "country": "LU",
+  "workplaceType": "onsite",
+  "hostedUrl": "https://jobs.lever.co/harrisonst/344adbf9-6836-4909-bade-bfaa32a2b40b",
+  "applyUrl": "https://jobs.lever.co/harrisonst/344adbf9-6836-4909-bade-bfaa32a2b40b/apply"
+ },
+ {
+  "categories": {
+   "commitment": "Full-Time",
+   "department": "Portfolio Accounting & Reporting",
+   "location": "Toronto ON",
+   "team": "Corporate",
+   "allLocations": [
+    "Toronto ON"
+   ]
+  },
+  "createdAt": 1795628098221,
+  "id": "2af27e55-bda2-4822-b1ee-0f1c1efc3cc1",
+  "text": "Assistant Vice President, Strategic Finance - Toronto",
+  "country": "CA",
+  "workplaceType": "onsite",
+  "hostedUrl": "https://jobs.lever.co/harrisonst/2af27e55-bda2-4822-b1ee-0f1c1efc3cc1",
+  "applyUrl": "https://jobs.lever.co/harrisonst/2af27e55-bda2-4822-b1ee-0f1c1efc3cc1/apply"
+ },
+ {
+  "categories": {
+   "commitment": "Full-Time",
+   "department": "Asset Management",
+   "location": "Toronto ON",
+   "team": "Asset Management",
+   "allLocations": [
+    "Toronto ON"
+   ]
+  },
+  "createdAt": 1795455507306,
+  "id": "7e2d14bd-dfd8-4ade-b172-a2e660a8e224",
+  "text": "Associate / Senior Associate, Asset Management - Toronto",
+  "country": "CA",
+  "workplaceType": "onsite",
+  "hostedUrl": "https://jobs.lever.co/harrisonst/7e2d14bd-dfd8-4ade-b172-a2e660a8e224",
+  "applyUrl": "https://jobs.lever.co/harrisonst/7e2d14bd-dfd8-4ade-b172-a2e660a8e224/apply"
+ }
+]

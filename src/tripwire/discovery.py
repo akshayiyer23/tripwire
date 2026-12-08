@@ -1,0 +1,679 @@
+"""Discovery: US commercial real estate firms that aren't in the universe yet.
+
+  tripwire discover --config <name> --days N
+
+Funnel (each step is counted and every rejection keeps a plain reason):
+  1. candidates   SEC Form D (real estate issuers and real estate pooled funds), SEC 8-K filers
+                  in real estate SIC codes, and real estate newswire headlines
+  2. dedupe       vehicles collapse to their sponsor (feeder / parallel / offshore / Fund I-IX /
+                  LP / LLC are dropped from the name; same issuer address = same sponsor), then
+                  anything already in the universe (CIK, domain or name) is dropped
+  3. fit          rules first (US, offering >= min_offering_usd), then Haiku says what kind of
+                  firm it is with a confidence: accepted / review queue / rejected
+  4. scored       accepted firms join the universe (source = "discovery") and get the normal
+                  signal stack (hiring, SEC, newsroom) and the same score
+
+Companies only: Form D related persons are read to name the sponsor entity (a GP LLC), never
+stored or shown. Every host, SEC included, is read at 1 request per second.
+"""
+
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from pydantic import BaseModel
+
+from tripwire import db
+from tripwire.config import Config, normalize_name
+from tripwire.geo import STATES
+from tripwire.html_text import html_to_text
+from tripwire.http import HttpClient
+from tripwire.llm.classify_firms import FirmLabel, classify
+from tripwire.llm.client import LLM, LLMError
+from tripwire.robots import Robots
+from tripwire.settings import DB_PATH
+from tripwire.sources.form_d import REAL_ESTATE_INDUSTRIES, doc_url
+from tripwire.spend import SpendCapExceeded
+
+EFTS = "https://efts.sec.gov/LATEST/search-index"
+US_CODES = set(STATES.values()) | {"DC"}
+FORM_D_QUERIES = ['"Real Estate"', "REIT", "Realty", "Multifamily", "Apartments", '"Value-Add"']
+EIGHT_K_QUERIES = [
+    '"Completion of Acquisition or Disposition of Assets"',
+    '"real estate investment trust"',
+    '"Departure of Directors or Certain Officers"',
+]
+MAX_PAGES = 10  # 100 hits a page
+CLASSIFY_BATCH = 10
+_RE_WORDS = re.compile(
+    r"\b(real estate|realty|reit|propert(?:y|ies)|apartments?|multifamily|residential|industrial|"
+    r"logistics|storage|housing|land|office|retail|hospitality|homes?|communities)\b",
+    re.I,
+)
+
+# -- names: a vehicle's name -> its sponsor's key ---------------------------------------------
+
+_LEGAL = {"llc", "l.l.c", "lp", "l.p", "llp", "inc", "ltd", "co", "corp", "corporation", "company",
+          "plc", "sa", "sarl", "gp", "general", "partner"}  # fmt: skip
+_VEHICLE = {"feeder", "parallel", "offshore", "onshore", "blocker", "aiv", "master", "domestic",
+            "cayman", "delaware", "de", "co-invest", "coinvest", "co-investment", "series", "sidecar",
+            "intermediate", "holdco", "reit"}  # fmt: skip
+_STRATEGY = {"fund", "funds", "real", "estate", "realty", "property", "properties", "partners",
+             "partnership", "capital", "investors", "investment", "investments", "holdings", "group",
+             "management", "advisors", "advisers", "value", "add", "value-add", "core", "plus",
+             "core-plus", "opportunity", "opportunities", "opportunistic", "income", "growth",
+             "credit", "debt", "equity", "lending", "residential", "industrial", "multifamily",
+             "apartments", "logistics", "storage", "office", "retail", "hospitality", "housing",
+             "land", "development", "tax", "advantaged", "strategic", "select", "diversified", "us",
+             "u.s", "usa", "america", "american", "north", "national", "global", "international",
+             "trust", "the", "of", "and", "&", "program", "vehicle", "enhanced", "venture",
+             "ventures", "net", "lease", "senior", "living", "student", "medical", "life",
+             "science", "sciences", "infrastructure", "real-estate", "interval", "private",
+             "evergreen", "perpetual"}  # fmt: skip
+# a first word this common doesn't identify a firm on its own: keep two words ("bridge investment")
+_COMMON = {"new", "first", "west", "east", "north", "south", "blue", "green", "black", "red", "gold",
+           "golden", "pacific", "atlantic", "great", "grand", "prime", "summit", "harbor", "bridge",
+           "park", "city", "state", "united", "american", "western", "eastern", "southern",
+           "northern", "central", "capital", "premier", "royal", "silver", "oak", "pine", "rock",
+           "stone", "point", "crown", "eagle", "lake", "river", "bay", "hill", "peak", "star"}  # fmt: skip
+_ROMAN = re.compile(r"^(?:[ivx]{1,5}|\d{1,4}|[a-z]|[ivx]+-[a-z0-9]+|\d+[a-z]?)$")
+
+
+def _tokens(name: str) -> list[str]:
+    t = name.lower().replace("’", "'")
+    t = re.sub(r"\(.*?\)", " ", t)  # "(CIK 0001234)", "(DE)", tickers
+    t = re.sub(r"\b([a-z]+)-([ivx]+|\d+)\b", r"\1 \2", t)  # "trust-v" -> "trust v"
+    return [w for w in re.split(r"[\s,/]+", t.strip(" .,")) if w and w.strip(".'")]
+
+
+def sponsor_key(name: str) -> str | None:
+    """'Heitman Core-Plus Real Estate Storage Trust-V Feeder, LP' -> 'heitman';
+    'Bridge Investment Group Holdings Inc.' -> 'bridge investment'; generic names -> None."""
+    toks = [w.strip(".'") for w in _tokens(name)]
+    toks = [w for w in toks if w and w not in _LEGAL and w not in _VEHICLE and not _ROMAN.match(w)]
+    if toks and toks[0] == "the":
+        toks = toks[1:]
+    if not toks:
+        return None
+    first = toks[0]
+    if first in _STRATEGY:
+        return None  # "U.S. Real Estate Investment Fund": nothing names a sponsor
+    if first in _COMMON and len(toks) > 1:
+        return f"{first} {toks[1]}"
+    return first
+
+
+def brand_title(key: str) -> str:
+    return " ".join(w.upper() if len(w) <= 3 else w.capitalize() for w in key.split())
+
+
+# -- candidates ------------------------------------------------------------------------------------
+
+
+@dataclass
+class Vehicle:
+    """One filer: a fund, an issuer or a company (an 8-K filer is its own sponsor)."""
+
+    name: str
+    cik: str
+    source: str  # form_d | edgar_8k | wire
+    url: str
+    filed: str
+    state: str | None = None
+    accession: str | None = None
+    sic: str | None = None
+    query: str = ""
+    # filled from the Form D document
+    offering: float | None = None
+    sold: float | None = None
+    industry: str | None = None
+    fund_type: str | None = None
+    address: str | None = None
+    entities: list[str] = field(default_factory=list)  # related persons that are companies
+
+
+@dataclass
+class Candidate:
+    key: str
+    name: str
+    vehicles: list[Vehicle] = field(default_factory=list)
+    status: str = "candidate"  # known | rejected | review | accepted | deferred
+    reason: str = ""
+    label: FirmLabel | None = None
+    domain: str | None = None
+    domain_via: str | None = None
+
+    @property
+    def cik(self) -> str | None:
+        """The firm's own CIK: an 8-K filer, never one of its funds."""
+        return next((v.cik for v in self.vehicles if v.source == "edgar_8k"), None)
+
+    @property
+    def state(self) -> str | None:
+        return (
+            Counter(v.state for v in self.vehicles if v.state).most_common(1)[0][0]
+            if any(v.state for v in self.vehicles)
+            else None
+        )
+
+    @property
+    def max_offering(self) -> float:
+        return max([v.offering or 0 for v in self.vehicles] + [v.sold or 0 for v in self.vehicles])
+
+    @property
+    def sources(self) -> list[str]:
+        return sorted({v.source for v in self.vehicles})
+
+    @property
+    def first_seen(self) -> str:
+        return min(v.filed for v in self.vehicles)
+
+
+def _efts(http: HttpClient, q: str, forms: str, start: date, end: date, page: int) -> dict:
+    r = http.get(
+        EFTS,
+        source="edgar",
+        ttl_hours=24,
+        params={
+            "q": q,
+            "forms": forms,
+            "dateRange": "custom",
+            "startdt": start.isoformat(),
+            "enddt": end.isoformat(),
+            "from": page * 100,
+        },  # fmt: skip
+    )
+    return r.json() if r.ok else {}
+
+
+def _hits(http: HttpClient, q: str, forms: str, start: date, end: date):
+    for page in range(MAX_PAGES):
+        hits = _efts(http, q, forms, start, end, page).get("hits", {}).get("hits", [])
+        yield from hits
+        if len(hits) < 100:
+            return
+
+
+def _display(name: str) -> str:
+    return re.sub(r"\s*\((?:CIK [^)]*|[A-Z0-9.,\- ]{1,30})\)", "", name).strip()
+
+
+def form_d_vehicles(http: HttpClient, today: date, days: int) -> list[Vehicle]:
+    out: dict[str, Vehicle] = {}
+    for q in FORM_D_QUERIES:
+        for h in _hits(http, q, "D", today - timedelta(days=days), today):
+            s = h["_source"]
+            for name, cik, state in zip(s.get("display_names", []), s.get("ciks", []),
+                                        s.get("biz_states", []) or [None] * 9, strict=False):  # fmt: skip
+                acc = h["_id"].split(":")[0]
+                prev = out.get(cik)
+                if prev is None or s.get("file_date", "") > prev.filed:
+                    out[cik] = Vehicle(_display(name), cik, "form_d", doc_url(cik, acc, rendered=True),
+                                       s.get("file_date", ""), state, acc, query=q)  # fmt: skip
+                break  # the first name on a Form D is the issuer
+    return list(out.values())
+
+
+def eight_k_vehicles(http: HttpClient, today: date, days: int, sics: set[str]) -> list[Vehicle]:
+    out: dict[str, Vehicle] = {}
+    for q in EIGHT_K_QUERIES:
+        for h in _hits(http, q, "8-K", today - timedelta(days=days), today):
+            s = h["_source"]
+            if not set(s.get("sics", [])) & sics:
+                continue
+            name, cik = s["display_names"][0], s["ciks"][0]
+            state = (s.get("biz_states") or [None])[0]
+            acc, doc = h["_id"].split(":")
+            url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}/{doc}"
+            prev = out.get(cik)
+            if prev is None or s.get("file_date", "") > prev.filed:
+                out[cik] = Vehicle(_display(name), cik, "edgar_8k", url, s.get("file_date", ""), state,
+                                   acc, sic=s["sics"][0], query=q)  # fmt: skip
+    return list(out.values())
+
+
+def read_form_d(http: HttpClient, v: Vehicle) -> None:
+    """Offering, industry, issuer address and company-type related persons (never people)."""
+    r = http.get(doc_url(v.cik, v.accession), source="edgar", ttl_hours=None)
+    if not r.ok:
+        return
+    try:
+        root = ET.fromstring(r.text)
+    except ET.ParseError:
+        return
+
+    def first(tag: str) -> str | None:
+        el = next((e for e in root.iter() if e.tag.split("}")[-1] == tag), None)
+        return el.text.strip() if el is not None and el.text and el.text.strip() else None
+
+    def num(tag: str) -> float | None:
+        try:
+            return float(first(tag) or "")
+        except ValueError:
+            return None  # "Indefinite"
+
+    v.offering, v.sold = num("totalOfferingAmount"), num("totalAmountSold")
+    v.industry, v.fund_type = first("industryGroupType"), first("investmentFundType")
+    street, zipc = first("street1"), first("zipCode")
+    v.address = normalize_name(f"{street or ''} {zipc or ''}") or None
+    v.state = v.state or first("stateOrCountry")
+    for rp in (e for e in root.iter() if e.tag.split("}")[-1] == "relatedPersonInfo"):
+        names = {c.tag.split("}")[-1]: (c.text or "").strip() for c in rp.iter()}
+        last, first_name = names.get("lastName", ""), names.get("firstName", "")
+        # a company listed as a related person (the GP): "Acme Fund III GP, LLC" in lastName
+        if re.search(r"\b(llc|l\.?p\.?|inc|ltd|partners|capital|management|advisors|corp)\b", last, re.I) \
+                and first_name.upper() in ("", "N/A", "NA", "-"):  # fmt: skip
+            v.entities.append(last)
+
+
+def is_real_estate_form_d(v: Vehicle) -> bool:
+    if v.industry and v.industry != "Pooled Investment Fund":
+        return v.industry in REAL_ESTATE_INDUSTRIES
+    return bool(_RE_WORDS.search(v.name))  # a pooled fund: its name has to say real estate
+
+
+# -- dedupe ------------------------------------------------------------------------------------------
+
+
+def group(vehicles: list[Vehicle]) -> list[Candidate]:
+    """Vehicles -> sponsors: by sponsor key, then merged when they share an issuer address.
+    A vehicle with no usable name stays on its own (keyed by CIK) for the classifier to name."""
+    by_key: dict[str, Candidate] = {}
+    for v in vehicles:
+        k = sponsor_key(v.name) or f"cik:{v.cik}"
+        c = by_key.setdefault(
+            k, Candidate(k, brand_title(k) if not k.startswith("cik:") else v.name)
+        )
+        c.vehicles.append(v)
+    # same street address + ZIP: one sponsor (an unnamed vehicle joins the named one)
+    by_addr: dict[str, Candidate] = {}
+    for c in sorted(by_key.values(), key=lambda c: c.key.startswith("cik:")):
+        addrs = {v.address for v in c.vehicles if v.address}
+        home = next((by_addr[a] for a in addrs if a in by_addr), None)
+        if home is not None and home is not c:
+            home.vehicles += c.vehicles
+            del by_key[c.key]
+            c = home
+        for a in addrs:
+            by_addr.setdefault(a, c)
+    for c in by_key.values():  # a company 8-K filer names itself; a GP entity names its funds
+        filer = next((v for v in c.vehicles if v.source == "edgar_8k"), None)
+        gp = next((e for v in c.vehicles for e in v.entities if sponsor_key(e) == c.key), None)
+        if filer:
+            c.name = filer.name
+        elif gp:
+            named = re.sub(r"\s*\b(?:GP|General Partner)\b.*$", "", gp, flags=re.I).strip(" ,")
+            if named and not re.search(r"\bfund\b", named, re.I):  # "X Fund II GP" names a fund
+                c.name = named
+    return list(by_key.values())
+
+
+@dataclass
+class Known:
+    ciks: set[str]
+    domains: set[str]
+    keys: set[str]
+    names: set[str]
+
+    def matches(self, c: Candidate) -> bool:
+        return (
+            any(v.cik in self.ciks for v in c.vehicles if v.source == "edgar_8k")
+            or (c.domain or "") in self.domains
+            or c.key in self.keys
+            or normalize_name(c.name) in self.names
+        )
+
+
+def known_firms(cfg: Config) -> Known:
+    """The universe plus every firm discovery already accepted, reviewed or rejected."""
+    con = db.connect(DB_PATH, read_only=True)
+    try:
+        rows = con.execute(
+            "select name, cik, lower(domain) from silver.stg_companies where config_name = ?",
+            [cfg.name],
+        ).fetchall()
+        seen = con.execute(
+            "select distinct candidate_key from bronze.raw_discovered where config_name = ? and status <> 'deferred'",
+            [cfg.name],
+        ).fetchall()
+    finally:
+        con.close()
+    keys = {sponsor_key(n) for n, _, _ in rows} - {None}
+    return Known({c for _, c, _ in rows if c}, {d for _, _, d in rows if d}, keys | {k for (k,) in seen},
+                 {normalize_name(n) for n, _, _ in rows})  # fmt: skip
+
+
+# -- fit -------------------------------------------------------------------------------------------
+
+
+def rule_reject(c: Candidate, min_offering: float) -> str | None:
+    states = {v.state for v in c.vehicles if v.state}
+    if states and not states & US_CODES:
+        return f"non-US: based in {sorted(states)[0]}"
+    fd = [v for v in c.vehicles if v.source == "form_d"]
+    if fd and not any(v.source != "form_d" for v in c.vehicles):
+        if not any(is_real_estate_form_d(v) for v in fd):
+            kinds = sorted({v.industry or "unknown" for v in fd})
+            return f"not real estate: Form D industry {', '.join(kinds)}"
+        sizes = [x for v in fd for x in (v.offering, v.sold) if x]
+        if sizes and max(sizes) < min_offering:
+            return f"small: largest offering ${max(sizes) / 1e6:.1f}M, under ${min_offering / 1e6:.0f}M"
+    return None
+
+
+def facts_for(c: Candidate, homepage: str = "") -> str:
+    """What the classifier sees: company-level facts only (no people)."""
+    parts = [f"Name: {c.name}"]
+    vs = sorted(c.vehicles, key=lambda v: v.filed, reverse=True)[:5]
+    if any(v.source == "form_d" for v in vs):
+        parts.append("Funds / issuers that filed Form D: " + "; ".join(
+            f"{v.name} (industry: {v.industry or '?'}, fund type: {v.fund_type or '-'}, "
+            f"offering: {'$%.0fM' % (v.offering / 1e6) if v.offering else 'undisclosed'})"
+            for v in vs if v.source == "form_d"))  # fmt: skip
+    filer = next((v for v in vs if v.source == "edgar_8k"), None)
+    if filer:
+        parts.append(f"Files 8-Ks with the SEC under SIC code {filer.sic}")
+    wire = [v for v in vs if v.source == "wire"]
+    if wire:
+        parts.append("Newswire headline: " + wire[0].query)
+    if c.state:
+        parts.append(f"State: {c.state}")
+    if homepage:
+        parts.append(f"Own website says: {homepage[:300]}")
+    return "\n".join(parts)
+
+
+def decide(c: Candidate, label: FirmLabel | None, cfg: Config) -> None:
+    d = cfg.discovery
+    if label is None:
+        c.status, c.reason = "review", "the classifier returned nothing"
+        return
+    c.label = label
+    if label.sponsor_name and c.key.startswith("cik:"):
+        c.name = label.sponsor_name
+    kind = label.firm_type.replace("_", " ")
+    if label.us_hq is False:
+        c.status, c.reason = "rejected", f"non-US: {label.reason}"
+    elif label.firm_type in d.accept_types and label.confidence >= d.accept_confidence:
+        c.status, c.reason = "accepted", f"{kind}: {label.reason}"
+    elif label.firm_type in d.accept_types or label.firm_type == "unclear":
+        c.status, c.reason = "review", f"{kind}, confidence {label.confidence:.2f}: {label.reason}"
+    elif label.confidence < 0.5:
+        c.status, c.reason = (
+            "review",
+            f"maybe {kind} (confidence {label.confidence:.2f}): {label.reason}",
+        )
+    else:
+        c.status, c.reason = "rejected", f"{kind}: {label.reason}"
+
+
+# -- domains (free: the firm's own filings, autocomplete, the site itself) ---------------------------
+
+AUTOCOMPLETE = "https://autocomplete.clearbit.com/v1/companies/suggest"
+
+
+def site_says(http: HttpClient, robots: Robots, domain: str, key: str) -> str | None:
+    """The homepage's title + opening text if it names the firm and talks about real estate."""
+    url = f"https://{domain}/"
+    if not robots.allowed(url):
+        return None
+    try:
+        r = http.get(url, source="pages", ttl_hours=24 * 30)
+    except Exception:
+        return None
+    if not r.ok:
+        return None
+    text = html_to_text(r.text, url)[0][:3000]
+    words = key.split()
+    if (
+        all(w in text.lower() for w in words)
+        and _RE_WORDS.search(text)
+        or re.search(r"\binvest", text, re.I)
+        and all(w in text.lower() for w in words)
+    ):
+        return " ".join(text.split())[:400]
+    return None
+
+
+def resolve_domain(http: HttpClient, robots: Robots, c: Candidate) -> str:
+    """Sets c.domain (verified against the site) and returns what the homepage says."""
+    if c.key.startswith("cik:"):
+        return ""
+    guesses: list[str] = []
+    try:
+        if robots.allowed(f"{AUTOCOMPLETE}?query=x"):
+            r = http.get(AUTOCOMPLETE, source="pages", ttl_hours=24 * 30, params={"query": c.name})
+            if r.ok:
+                guesses += [s["domain"] for s in r.json()[:3] if s.get("domain")]
+    except Exception:
+        pass
+    flat = c.key.replace(" ", "")
+    guesses += [f"{flat}.com", f"{flat}capital.com", f"{flat}partners.com"]
+    for d in dict.fromkeys(guesses):
+        said = site_says(http, robots, d, c.key)
+        if said:
+            c.domain, c.domain_via = d, "site_check"
+            return said
+    return ""
+
+
+# -- the run ---------------------------------------------------------------------------------------
+
+
+@dataclass
+class Funnel:
+    candidates: int = 0
+    by_source: Counter = field(default_factory=Counter)
+    after_dedupe: int = 0
+    known: int = 0
+    rule_rejected: int = 0
+    classified: int = 0
+    accepted: int = 0
+    review: int = 0
+    rejected: int = 0
+    deferred: int = 0
+    scored: int = 0
+    found: list[Candidate] = field(default_factory=list)
+    timed_out: dict[str, str] = field(default_factory=dict)  # host -> URL skipped after 15s
+
+
+def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: int,
+             wire_vehicles: list[Vehicle] | None = None) -> Funnel:  # fmt: skip
+    f = Funnel()
+    robots = Robots(http)
+    sics = {str(s) for s in cfg.discovery.sic_codes}
+    fd = form_d_vehicles(http, today, days)
+    ek = eight_k_vehicles(http, today, days, sics)
+    wv = wire_vehicles or []
+    vehicles = fd + ek + wv
+    f.candidates = len(vehicles)
+    f.by_source = Counter(v.source for v in vehicles)
+
+    known = known_firms(cfg)
+    # cheap first: drop vehicles whose sponsor is already known before reading any Form D
+    fresh = [v for v in vehicles if not (sponsor_key(v.name) in known.keys or v.cik in known.ciks)]
+    groups = group(fresh)
+    f.known = len(group(vehicles)) - len(groups)
+    for c in groups:  # one Form D read per sponsor (its newest filing), more only if needed
+        fds = sorted(
+            (v for v in c.vehicles if v.source == "form_d"), key=lambda v: v.filed, reverse=True
+        )
+        for v in fds[:3]:
+            read_form_d(http, v)
+            if (
+                is_real_estate_form_d(v)
+                and max(v.offering or 0, v.sold or 0) >= cfg.discovery.min_offering_usd
+            ):
+                break
+    groups = [c for c in group([v for c in groups for v in c.vehicles]) if not known.matches(c)]
+    f.after_dedupe = len(groups)
+
+    todo = []
+    for c in groups:
+        why = rule_reject(c, cfg.discovery.min_offering_usd)
+        if why:
+            c.status, c.reason = "rejected", why
+            f.rule_rejected += 1
+        else:
+            todo.append(c)
+    # biggest first, so the per-run cap keeps the most substantial firms
+    todo.sort(key=lambda c: c.max_offering, reverse=True)
+    for i in range(0, len(todo), CLASSIFY_BATCH):
+        batch = todo[i : i + CLASSIFY_BATCH]
+        try:
+            labels = classify(llm, [facts_for(c) for c in batch]) if llm else [None] * len(batch)
+        except SpendCapExceeded:
+            for c in todo[i:]:
+                c.status, c.reason = "deferred", "discovery Haiku cap reached this run"
+            break
+        except LLMError:
+            for c in batch:
+                c.status, c.reason = (
+                    "deferred",
+                    "the classifier failed on this batch; retried next run",
+                )
+            continue
+        for c, lab in zip(batch, labels, strict=True):
+            decide(c, lab, cfg)
+            f.classified += 1
+    accepted = [c for c in todo if c.status == "accepted"]
+    for c in accepted[cfg.discovery.max_new_per_run :]:
+        c.status, c.reason = (
+            "deferred",
+            f"over this run's cap of {cfg.discovery.max_new_per_run} new firms",
+        )
+    for c in todo:
+        if c.status in ("accepted", "review"):
+            resolve_domain(http, robots, c)
+            if c.domain and known.matches(c):
+                c.status, c.reason = "known", "already in the universe (same domain)"
+    f.found = groups
+    f.timed_out = dict(http.timed_out)
+    for s in ("accepted", "review", "rejected", "deferred"):
+        setattr(f, s, sum(c.status == s for c in groups))
+    return f
+
+
+def save(cfg: Config, run_id: str, f: Funnel) -> None:
+    rows = []
+    for c in f.found:
+        if c.status not in ("accepted", "review", "rejected", "deferred"):
+            continue
+        lab = c.label
+        rows.append((run_id, cfg.name, c.key, c.name, c.cik, c.domain, c.domain_via, c.state,
+                     lab.firm_type if lab else None, lab.confidence if lab else None, c.status, c.reason,
+                     c.sources, [v.url for v in sorted(c.vehicles, key=lambda v: v.filed, reverse=True)][:5],
+                     [v.name for v in c.vehicles][:10], c.max_offering or None, c.first_seen,
+                     c.status in ("accepted", "review") and not c.domain))  # fmt: skip
+    con = db.connect(DB_PATH)
+    try:
+        db.insert(con, "bronze.raw_discovered",
+                  ("run_id", "config_name", "candidate_key", "name", "cik", "domain", "domain_via",
+                   "hq_state", "firm_type", "confidence", "status", "reason", "sources", "evidence_urls",
+                   "vehicles", "max_offering", "first_seen", "needs_domain"), rows)  # fmt: skip
+    finally:
+        con.close()
+
+
+def accepted_companies(cfg: Config):
+    """Accepted discovered firms as universe companies (latest row per firm; earliest first_seen)."""
+    from tripwire.models import Company
+
+    con = db.connect(DB_PATH, read_only=True)
+    try:
+        rows = con.execute(
+            """select name, cik, domain, domain_via, hq_state, firm_type, evidence_urls[1]
+               from bronze.raw_discovered where config_name = ?
+               qualify row_number() over (partition by candidate_key order by seen_at desc) = 1
+                   and status = 'accepted'""",
+            [cfg.name],
+        ).fetchall()
+    finally:
+        con.close()
+    return [
+        Company(
+            name=n,
+            source="discovery",
+            cik=cik,
+            domain=d,
+            domain_via=via,
+            hq_state=st,
+            company_type=t,
+            source_url=url,
+            domain_evidence="checked on the firm's own site" if d else None,
+        )  # fmt: skip
+        for n, cik, d, via, st, t, url in rows
+    ]
+
+
+# -- newswires -------------------------------------------------------------------------------------
+
+
+class _Actor(BaseModel):
+    index: int
+    company: str | None = None  # the firm that bought, raised, sold, developed or hired
+
+
+class _Actors(BaseModel):
+    items: list[_Actor]
+
+
+ACTOR_SYSTEM = """For each numbered real estate news headline, give the company that DID the thing
+(bought, sold, raised a fund, developed, financed its own project, named an executive), exactly as
+written in the headline. Use null if no company is named or the subject is a person, a city or an
+agency. Never give a person's name."""
+
+
+def wire_vehicles(
+    http: HttpClient, llm: LLM | None, cfg: Config, today: date, days: int
+) -> list[Vehicle]:
+    """Headlines from real estate newswire feeds (robots.txt allowing) -> the firm behind each.
+    Feeds carry only recent items, so a backfill finds only what the feed still lists."""
+    import xml.etree.ElementTree as ET2
+    from email.utils import parsedate_to_datetime
+
+    robots = Robots(http)
+    items = []
+    for feed in cfg.discovery.wire_feeds:
+        if not robots.allowed(feed):
+            continue
+        r = http.get(feed, source="news", ttl_hours=6)
+        if not r.ok:
+            continue
+        for it in ET2.fromstring(r.text).findall("./channel/item"):
+            title, link, pub = it.findtext("title"), it.findtext("link"), it.findtext("pubDate")
+            try:
+                d = parsedate_to_datetime(pub or "").date()
+            except (TypeError, ValueError):
+                continue
+            if title and link and (today - d).days <= days:
+                items.append((" ".join(title.split()), link.strip(), d.isoformat()))
+    if not items or llm is None:
+        return []
+    items = list(dict.fromkeys(items))[:60]
+    found: list[_Actor] = []
+    for start in range(0, len(items), 20):  # batches of 20 headlines
+        chunk = items[start : start + 20]
+        numbered = "\n".join(f"{i}. {t}" for i, (t, _, _) in enumerate(chunk, start=start))
+        try:
+            out = llm.parse(bucket="discovery_haiku", system=ACTOR_SYSTEM, user=numbered,
+                            output_model=_Actors, max_tokens=60 * len(chunk) + 200)  # fmt: skip
+        except SpendCapExceeded:
+            break
+        except LLMError:
+            continue  # this batch is skipped; the feed comes round again tomorrow
+        found += out.items
+    vs = []
+    for a in found:
+        if (
+            a.company
+            and 0 <= a.index < len(items)
+            and a.company.lower() in items[a.index][0].lower()
+        ):
+            title, link, d = items[a.index]
+            vs.append(Vehicle(a.company, f"wire:{link}", "wire", link, d, query=title))
+    return vs

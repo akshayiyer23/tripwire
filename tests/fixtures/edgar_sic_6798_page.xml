@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>CA</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001700461</cik>
+          <name>1st stREIT Office Inc.</name>
+          <sic>6798</sic>
+          <state>CA</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001700461</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001700461&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001700461, &lt;strong&gt;State:&lt;/strong&gt; CA</summary>
+      <title>1st stREIT Office Inc.</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>CA</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001282552</cik>
+          <name>AAMES INVESTMENT CORP</name>
+          <sic>6798</sic>
+          <state>CA</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001282552</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001282552&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001282552, &lt;strong&gt;State:&lt;/strong&gt; CA</summary>
+      <title>AAMES INVESTMENT CORP</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>NY</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001801465</cik>
+          <name>AB Commercial Real Estate Income Fund, LLC</name>
+          <sic>6798</sic>
+          <state>NY</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001801465</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001801465&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001801465, &lt;strong&gt;State:&lt;/strong&gt; NY</summary>
+      <title>AB Commercial Real Estate Income Fund, LLC</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>NY</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001876255</cik>
+          <name>AB Commercial Real Estate Private Debt Fund, LLC</name>
+          <sic>6798</sic>
+          <state>NY</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001876255</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001876255&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001876255, &lt;strong&gt;State:&lt;/strong&gt; NY</summary>
+      <title>AB Commercial Real Estate Private Debt Fund, LLC</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>NY</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0000899629</cik>
+          <formerly-names>&lt;name&gt;MARK CENTERS TRUST&lt;/name&gt;&lt;last_date&gt;Wed Apr 15 1998 00:00:00 GMT+0000 (Coordinated Universal Time)&lt;/last_date&gt;</formerly-names>
+          <name>ACADIA REALTY TRUST</name>
+          <sic>6798</sic>
+          <state>NY</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0000899629</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0000899629&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0000899629, &lt;strong&gt;State:&lt;/strong&gt; NY&lt;br /&gt;formerly: MARK CENTERS TRUST (filings through Wed Apr 15 1998 00:00:00 GMT+0000 (Coordinated Universal Time))&lt;br /&gt;</summary>
+      <title>ACADIA REALTY TRUST</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>CA</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001297178</cik>
+          <name>Accredited Mortgage Loan REIT Trust</name>
+          <sic>6798</sic>
+          <state>CA</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001297178</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001297178&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001297178, &lt;strong&gt;State:&lt;/strong&gt; CA</summary>
+      <title>Accredited Mortgage Loan REIT Trust</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>CA</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001038522</cik>
+          <name>ACCREDITED MORT LN TR MORT LN ASSET BK CERTS SERS 19961-</name>
+          <sic>6798</sic>
+          <state>CA</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001038522</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001038522&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001038522, &lt;strong&gt;State:&lt;/strong&gt; CA</summary>
+      <title>ACCREDITED MORT LN TR MORT LN ASSET BK CERTS SERS 19961-</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>MD</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001137108</cik>
+          <name>ACCREDITED MORT LOAN TR 2000-1 ASSET BACKED NOT SE 2000-1 TR</name>
+          <sic>6798</sic>
+          <state>MD</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001137108</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001137108&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001137108, &lt;strong&gt;State:&lt;/strong&gt; MD</summary>
+      <title>ACCREDITED MORT LOAN TR 2000-1 ASSET BACKED NOT SE 2000-1 TR</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>NY</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001011109</cik>
+          <formerly-names>&lt;name&gt;ROBERTS REALTY INVESTORS INC&lt;/name&gt;&lt;last_date&gt;Fri Jan 30 2015 00:00:00 GMT+0000 (Coordinated Universal Time)&lt;/last_date&gt;</formerly-names>
+          <name>ACRE REALTY INVESTORS INC</name>
+          <sic>6798</sic>
+          <state>NY</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001011109</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001011109&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001011109, &lt;strong&gt;State:&lt;/strong&gt; NY&lt;br /&gt;formerly: ROBERTS REALTY INVESTORS INC (filings through Fri Jan 30 2015 00:00:00 GMT+0000 (Coordinated Universal Time))&lt;br /&gt;</summary>
+      <title>ACRE REALTY INVESTORS INC</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <entry>
+      <content type="text/xml">
+        <company-info>
+          <addresses>
+            <address type="business">
+              <state>NY</state>
+            </address>
+            <address type="mailing" />
+          </addresses>
+          <cik>0001332551</cik>
+          <formerly-names>&lt;name&gt;Exantas Capital Corp.&lt;/name&gt;&lt;last_date&gt;Tue Feb 16 2021 00:00:00 GMT+0000 (Coordinated Universal Time)&lt;/last_date&gt;&lt;name&gt;Resource Capital Corp.&lt;/name&gt;&lt;last_date&gt;Fri May 18 2018 00:00:00 GMT+0000 (Coordinated Universal Time)&lt;/last_date&gt;</formerly-names>
+          <name>ACRES Commercial Realty Corp.</name>
+          <sic>6798</sic>
+          <state>NY</state>
+        </company-info>
+      </content>
+      <id>urn:tag:www.sec.gov:cik=0001332551</id>
+      <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001332551&amp;owner=exclude&amp;hidefilings=0" type="text/html" />
+      <summary type="html">&lt;strong&gt;CIK:&lt;/strong&gt; 0001332551, &lt;strong&gt;State:&lt;/strong&gt; NY&lt;br /&gt;formerly: Exantas Capital Corp. (filings through Tue Feb 16 2021 00:00:00 GMT+0000 (Coordinated Universal Time))&lt;br /&gt;Resource Capital Corp. (filings through Fri May 18 2018 00:00:00 GMT+0000 (Coordinated Universal Time))&lt;br /&gt;</summary>
+      <title>ACRES Commercial Realty Corp.</title>
+      <updated>2026-12-06T22:22:03-05:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6798&amp;owner=include&amp;count=10</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6798&amp;owner=include&amp;count=10&amp;start=0&amp;output=atom" rel="self" type="application/atom+xml" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6798&amp;owner=include&amp;count=10&amp;start=0" rel="alternate" type="text/html" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;SIC=6798&amp;owner=include&amp;count=10&amp;output=atom&amp;start=10" rel="next" type="application/atom+xml" />
+    <title>Company Search Feed</title>
+    <updated>2026-12-06T22:22:03-05:00</updated>
+</feed>

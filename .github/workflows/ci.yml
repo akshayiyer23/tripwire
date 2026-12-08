@@ -1,0 +1,21 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --python 3.11
+      - name: Lint
+        run: uv run ruff check .
+      - name: Unit tests (fixtures only, no network)
+        run: uv run pytest
+      - name: dbt parse (models + tests compile)
+        run: |
+          uv run python -c "from tripwire import db, settings; db.connect(settings.DB_PATH).close()"
+          TRIPWIRE_DB=$PWD/data/tripwire.duckdb uv run dbt build --project-dir dbt --profiles-dir dbt
