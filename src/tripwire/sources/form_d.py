@@ -274,6 +274,14 @@ def filings_at_address(
     return out
 
 
+_RE_NAME = re.compile(
+    r"\b(real estate|realty|reit|propert(?:y|ies)|apartments?|multifamily|residential|industrial|"
+    r"logistics|storage|housing|land|office|retail|hospitality|homes?|communities|net lease|"
+    r"senior living|student|medical office|life science|opportunity zone)\b",
+    re.I,
+)
+
+
 def _money(n: int | None) -> str:
     if n is None:
         return "undisclosed"
@@ -306,6 +314,8 @@ def company_events(
             "industry"
         ] not in REAL_ESTATE_INDUSTRIES:
             continue  # loose matches must at least be a fund / real-estate issuer
+        if d["industry"] == "Pooled Investment Fund" and not _RE_NAME.search(d["entity"]):
+            continue  # a pooled fund counts only if its name says real estate (not a credit sleeve)
         if by_brand and d["fund_type"] in ("Venture Capital Fund", "Hedge Fund"):
             continue  # real-estate managers don't raise these; a brand collision ("Granite Creek")
         if by_brand and _NOT_REAL_ESTATE.search(d["entity"]):

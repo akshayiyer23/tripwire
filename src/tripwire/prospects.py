@@ -168,6 +168,9 @@ def load_accounts(cfg: Config, top_n: int) -> list[Account]:
             a.alt_domains = (alt,) if alt and alt != a.domain else ()
             a.brand = brand_name(a.name, apollo_org.get(a.company_id), clay,
                                  domains=(a.domain or "", *a.alt_domains))  # fmt: skip
+            found = over.get((a.key, "brand_name"))
+            if found and found[1] == "discovery":  # a discovered fund shown as its sponsor's arm
+                a.brand = found[0]
         for a in accounts:
             sig = con.execute(
                 """select signal_id, signal_type, headline, effective_date, source_url, source,

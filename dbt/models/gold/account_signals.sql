@@ -90,6 +90,9 @@ events as (
         -- Leader headlines are templates: a role, never a person's name.
         case
             when s.signal_type = 'new_leader' then 'New ' || s.leader_title
+            -- an 8-K item that only points back to an earlier 8-K: say what the item reports
+            when regexp_matches(s.headline, '(?i)references? (a|an|the|its) (prior|previous|earlier) (8-k|form 8-k|current report)|as previously disclosed in the current report')
+                then 'Completed a previously disclosed acquisition or disposition of assets (8-K Item 2.01)'
             -- a raw press-release title ("BRIXMOR PROPERTY GROUP & EVERVIEW PARTNERS") or one
             -- without the deal's numbers: say the checked summary of the deal instead
             when s.summary is not null and length(s.summary) > 20 and (

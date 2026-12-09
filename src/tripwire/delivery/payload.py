@@ -197,16 +197,20 @@ def build(cfg: Config, day: date | None = None, force: set[str] | None = None) -
         today_snap = _snapshot(con, cfg, day)
         prev_snap = _snapshot(con, cfg, day - timedelta(days=1))
         discovered = con.execute(
-            """select s.name, s.display_score, s.tier, coalesce(e.why_now, ''), c.discovered_on,
+            """select coalesce(b.value, s.name), s.display_score, s.tier, coalesce(e.why_now, ''), c.discovered_on,
                       coalesce(d.evidence_urls[1], '')
                from gold.account_scores s
                join silver.stg_companies c using (config_name, company_id)
                left join gold.account_explanations e using (config_name, company_id)
+               left join (select company_key, value from bronze.raw_overrides
+                          where config_name = ? and field = 'brand_name' and via = 'discovery'
+                          qualify row_number() over (partition by company_key order by imported_at desc) = 1) b
+                 on b.company_key = coalesce('cik:' || c.cik, 'domain:' || lower(c.domain), 'name:' || lower(trim(c.name)))
                left join silver.stg_discovered d
                  on d.config_name = c.config_name and lower(trim(d.name)) = lower(trim(c.name))
                where s.config_name = ? and c.is_discovered and c.discovered_on >= ?
                order by s.score desc limit 10""",
-            [cfg.name, day - timedelta(days=1)],
+            [cfg.name, cfg.name, day - timedelta(days=1)],
         ).fetchall()
         headlines = dict(con.execute(
             "select signal_id, signal_type || '|' || headline from gold.account_signal_points "

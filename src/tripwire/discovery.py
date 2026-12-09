@@ -43,7 +43,7 @@ from tripwire.spend import SpendCapExceeded
 from tripwire.vehicles import DST_SPONSORS, single_asset_reason
 
 EFTS = "https://efts.sec.gov/LATEST/search-index"
-US_CODES = set(STATES.values()) | {"DC"}
+US_CODES = set(STATES.values()) | {"DC", "PR", "VI", "GU"}  # incl. US territories
 FORM_D_QUERIES = ['"Real Estate"', "REIT", "Realty", "Multifamily", "Apartments", '"Value-Add"']
 EIGHT_K_QUERIES = [
     '"Completion of Acquisition or Disposition of Assets"',
@@ -78,10 +78,10 @@ _STRATEGY = {"fund", "funds", "real", "estate", "realty", "property", "propertie
              "science", "sciences", "infrastructure", "real-estate", "interval", "private",
              "evergreen", "perpetual"}  # fmt: skip
 # a first word this common doesn't identify a firm on its own: keep two words ("bridge investment")
-_COMMON = {"new", "first", "west", "east", "north", "south", "blue", "green", "black", "red", "gold",
+_COMMON = {"village", "global", "capital", "real", "new", "first", "west", "east", "north", "south", "blue", "green", "black", "red", "gold",
            "golden", "pacific", "atlantic", "great", "grand", "prime", "summit", "harbor", "bridge",
            "park", "city", "state", "united", "american", "western", "eastern", "southern",
-           "northern", "central", "capital", "premier", "royal", "silver", "oak", "pine", "rock",
+           "northern", "central", "premier", "royal", "silver", "oak", "pine", "rock",
            "stone", "point", "crown", "eagle", "lake", "river", "bay", "hill", "peak", "star"}  # fmt: skip
 _ROMAN = re.compile(r"^(?:[ivx]{1,5}|\d{1,4}|[a-z]|[ivx]+-[a-z0-9]+|\d+[a-z]?)$")
 
@@ -148,6 +148,9 @@ class Vehicle:
     fund_type: str | None = None
     address: str | None = None
     entities: list[str] = field(default_factory=list)  # related persons that are companies
+    # states / countries of the related persons' addresses (the GP and managers): where the
+    # sponsor sits, which an offshore vehicle's own address doesn't show. Codes only, no names.
+    sponsor_states: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -278,6 +281,8 @@ def read_form_d(http: HttpClient, v: Vehicle) -> None:
     v.state = v.state or first("stateOrCountry")
     for rp in (e for e in root.iter() if e.tag.split("}")[-1] == "relatedPersonInfo"):
         names = {c.tag.split("}")[-1]: (c.text or "").strip() for c in rp.iter()}
+        if names.get("stateOrCountry"):
+            v.sponsor_states.append(names["stateOrCountry"])
         last, first_name = names.get("lastName", ""), names.get("firstName", "")
         # a company listed as a related person (the GP): "Acme Fund III GP, LLC" in lastName
         if re.search(r"\b(llc|l\.?p\.?|inc|ltd|partners|capital|management|advisors|corp)\b", last, re.I) \
@@ -292,6 +297,32 @@ def is_real_estate_form_d(v: Vehicle) -> bool:
 
 
 # -- dedupe ------------------------------------------------------------------------------------------
+
+
+_RE_ARM = re.compile(
+    r"^(?P<brand>.+?)\s+(?:(?:core|income|credit|value|value-add|opportunit\w*|growth|diversified|"
+    r"strategic|tax[- ]advantaged|select|enhanced|global|u\.?s\.?)\s+)*real estate\b"
+    r"(?=.*\b(?:fund|trust|reit|income|partners|l\.?p|llc|inc|opportunit\w*|development|genpar)\b)",
+    re.I,
+)
+
+
+def sponsor_display(name: str) -> str:
+    """A big manager's fund shows as its real estate arm; the fund itself stays in the signal.
+    'Fidelity Core Real Estate Fund' -> 'Fidelity Real Estate';
+    'J.P. Morgan Real Estate Income Trust, Inc.' -> 'J.P. Morgan Real Estate'; 'KCB Real' -> 'KCB Real Estate'."""
+    m = _RE_ARM.match(name.strip())
+    if m and m.group("brand").strip(" ,-").lower() not in {
+        "the",
+        "u.s.",
+        "us",
+        "american",
+        "national",
+    }:
+        return f"{m.group('brand').strip(' ,-')} Real Estate"
+    if re.search(r"\sreal$", name.strip(), re.I):
+        return name.strip() + " Estate"
+    return name
 
 
 def group(vehicles: list[Vehicle]) -> list[Candidate]:
@@ -395,13 +426,52 @@ def is_excluded_candidate(c: Candidate, cfg: Config, http: HttpClient) -> bool:
 _TICKERS: dict[str, str] | None = None
 
 
+# Strategies that aren't real estate. A Form D pooled fund counts as real estate only if its name
+# says so (or its filing industry is a real estate one); the rest are "other" funds.
+_LENDING_FUND = re.compile(r"\b(?:lending|loans?|debt|credit|mortgage|bridge loan|finance)\b", re.I)
+_ACCESS = re.compile(r"\baccess fund\b|\bfeeder fund spc\b|\bofferings? platform\b", re.I)
+
+
+def is_re_vehicle(v: Vehicle) -> bool:
+    if v.source != "form_d":
+        return True  # 8-K filers and wire firms are judged by the classifier
+    return is_real_estate_form_d(v)
+
+
+def strategy_problem(c: Candidate) -> tuple[str, str] | None:
+    """(status, reason) when real estate isn't the candidate's main strategy, else None."""
+    fd = [v for v in c.vehicles if v.source == "form_d"]
+    if not fd or any(v.source != "form_d" for v in c.vehicles):
+        return None
+    if all(_ACCESS.search(v.name) for v in fd):
+        return (
+            "rejected",
+            "access platform: feeds investors into other managers' funds, not a real estate investor",
+        )
+    if all(_LENDING_FUND.search(v.name) for v in fd):
+        return (
+            "rejected",
+            "lender-only: every fund it filed lends (lending, debt, credit or mortgage funds)",
+        )
+    re_n = sum(is_re_vehicle(v) for v in fd)
+    if 0 < re_n < len(fd) - re_n:
+        return "review", f"real estate is one sleeve: {re_n} of {len(fd)} funds are real estate"
+    return None
+
+
 def rule_reject(c: Candidate, min_offering: float) -> str | None:
     if c.vehicles and all(v.source == "form_d" for v in c.vehicles):
         reasons = [single_asset_reason(v.name) for v in c.vehicles]
         if all(reasons):
             return f"single-asset vehicle: {reasons[0]}, not a firm"
     states = {v.state for v in c.vehicles if v.state}
-    if states and not states & US_CODES:
+    # the sponsor's HQ decides, read from its GP / managers' addresses on the filing; a vehicle
+    # domiciled in Luxembourg or Cayman says nothing about where the firm is
+    sponsor = [st for v in c.vehicles for st in v.sponsor_states]
+    us_sponsor = bool(sponsor) and sum(st in US_CODES for st in sponsor) * 2 >= len(sponsor)
+    if not us_sponsor and sponsor and not set(sponsor) & US_CODES:
+        return f"non-US: sponsor based in {sorted(set(sponsor))[0]}"
+    if not us_sponsor and not sponsor and states and not states & US_CODES:
         return f"non-US: based in {sorted(states)[0]}"
     fd = [v for v in c.vehicles if v.source == "form_d"]
     if fd and not any(v.source != "form_d" for v in c.vehicles):
@@ -445,7 +515,8 @@ def decide(c: Candidate, label: FirmLabel | None, cfg: Config) -> None:
     if label.sponsor_name and c.key.startswith("cik:"):
         c.name = label.sponsor_name
     kind = label.firm_type.replace("_", " ")
-    if label.us_hq is False:
+    if label.us_hq is False and not (c.state and c.state in US_CODES):
+        # the sponsor's HQ decides; a US filing address on any of its vehicles says US
         c.status, c.reason = "rejected", f"non-US: {label.reason}"
     elif label.firm_type in d.accept_types and label.confidence >= d.accept_confidence:
         c.status, c.reason = "accepted", f"{kind}: {label.reason}"
@@ -621,9 +692,18 @@ def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: 
     todo = []
     for c in groups:
         why = rule_reject(c, cfg.discovery.min_offering_usd)
-        if why:
+        strat = None if why else strategy_problem(c)
+        if why and why.startswith("non-US"):
+            # a filing that shows only offshore vehicles can't show where the sponsor sits: a US
+            # manager's Luxembourg feeder lists Luxembourg directors. A person decides.
+            c.status = "review"
+            c.reason = f"sponsor HQ unknown: only offshore vehicles on file ({why[8:]}); may be a US manager's fund"
+        elif why:
             c.status, c.reason = "rejected", why
             f.rule_rejected += 1
+        elif strat:
+            c.status, c.reason = strat
+            f.rule_rejected += strat[0] == "rejected"
         else:
             todo.append(c)
     # biggest first, so the per-run cap keeps the most substantial firms
@@ -681,8 +761,26 @@ def save(cfg: Config, run_id: str, f: Funnel) -> None:
                      c.sources, [v.url for v in sorted(c.vehicles, key=lambda v: v.filed, reverse=True)][:5],
                      [v.name for v in c.vehicles][:10], c.max_offering or None, c.first_seen,
                      c.status in ("accepted", "review") and not c.domain))  # fmt: skip
+    # the name shown to people: a big manager's fund as its real estate arm (the legal name stays
+    # the one used to search filings, so the fund's own Form Ds keep matching)
+    from tripwire.models import Company
+
+    brands = []
+    for c in f.found:
+        shown = sponsor_display(c.name)
+        if c.status == "accepted" and shown != c.name:
+            key = Company(name=c.name, source="discovery", cik=c.cik, domain=c.domain).key
+            brands.append(
+                (cfg.name, key, "brand_name", shown, "discovery", "the sponsor's real estate arm")
+            )
     con = db.connect(DB_PATH)
     try:
+        db.insert(
+            con,
+            "bronze.raw_overrides",
+            ("config_name", "company_key", "field", "value", "via", "evidence"),
+            brands,
+        )
         db.insert(con, "bronze.raw_discovered",
                   ("run_id", "config_name", "candidate_key", "name", "cik", "domain", "domain_via",
                    "hq_state", "firm_type", "confidence", "status", "reason", "sources", "evidence_urls",
@@ -789,3 +887,24 @@ def wire_vehicles(
             title, link, d = items[a.index]
             vs.append(Vehicle(a.company, f"wire:{link}", "wire", link, d, query=title))
     return vs
+
+
+def reset(cfg: Config) -> dict[str, int]:
+    """Forget every discovered firm for this config (to re-judge them under new rules), then the
+    caller rebuilds dbt. Only discovery's own rows go: the universe and its signals stay. Without
+    the rebuild, silver still lists the old firms and a rerun would treat them as already known."""
+    where = {
+        "raw_discovered": "run_id like 'discovery-%'",
+        "raw_companies": "source = 'discovery'",
+        "raw_hiring_checks": "run_id like 'discovery-%'",
+        "raw_job_postings": "run_id like 'discovery-%'",
+        "raw_events": "run_id like 'discovery-%'",
+        "raw_runs": "mode = 'discovery'",
+        "raw_overrides": "via = 'discovery' and field = 'brand_name'",
+    }
+    con = db.connect(DB_PATH)
+    try:
+        return {t: con.execute(f"delete from bronze.{t} where config_name = ? and {w}", [cfg.name]).fetchone()[0]
+                for t, w in where.items()}  # fmt: skip
+    finally:
+        con.close()

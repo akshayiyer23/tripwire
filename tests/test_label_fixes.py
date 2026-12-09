@@ -82,3 +82,122 @@ def test_small_sponsors_never_get_ic_memos_and_ic_is_rationed():
     assert any("no investment committee" in p for p in C.check_opener(text, ctx))
     ledger = C.Ledger(["Is the IC memo load heavy, or fine?", "Are IC memos piling up, or fine?"])
     assert any("IC memos" in p for p in ledger.problems("How are IC memos going this quarter?"))
+
+
+def test_real_estate_must_be_the_main_strategy():
+    from tripwire.discovery import strategy_problem
+
+    def pooled(name, cik):
+        return Vehicle(name, cik, "form_d", "u", "2026-11-01", "NY", "a", offering=50e6,
+                       industry="Pooled Investment Fund")  # fmt: skip
+
+    access = group([pooled("Larkspur Access Fund - Acme Partners IX, L.P.", "1")])[0]
+    assert strategy_problem(access)[0] == "rejected"  # feeds investors into other managers' funds
+    sleeve = group([pooled("Larkspur Real Estate Fund XI, L.P.", "1"), pooled("Larkspur Expansion Credit III", "2"),
+                    pooled("Larkspur Private Equity Co-Invest II", "3")])[0]  # fmt: skip
+    assert strategy_problem(sleeve) == (
+        "review",
+        "real estate is one sleeve: 1 of 3 funds are real estate",
+    )
+    focused = group(
+        [
+            pooled("Larkspur Real Estate Fund XI, L.P.", "1"),
+            pooled("Larkspur Multifamily Fund II", "2"),
+        ]
+    )[0]
+    assert strategy_problem(focused) is None
+
+
+def test_a_common_first_word_no_longer_merges_two_firms():
+    assert sponsor_key("Village Global Select H, L.P.") != sponsor_key(
+        "Village Delmar Development LP"
+    )
+
+
+def test_non_us_means_the_sponsor_not_the_vehicle():
+    from tripwire.config import Config, Seller
+    from tripwire.discovery import Candidate, decide
+    from tripwire.llm.classify_firms import FirmLabel
+
+    cfg = Config(name="t", seller=Seller(pitch="x"))
+    c = Candidate(
+        "acme",
+        "Acme",
+        [
+            Vehicle(
+                "Acme Europe Realty Feeder III, S.C.Sp.",
+                "1",
+                "form_d",
+                "u",
+                "2026-11-01",
+                "DC",
+                "a",
+            )
+        ],
+    )
+    decide(
+        c,
+        FirmLabel(
+            index=0,
+            firm_type="re_investment_manager",
+            us_hq=False,
+            confidence=0.9,
+            reason="Lux fund",
+        ),
+        cfg,
+    )
+    assert c.status == "accepted"  # a US sponsor's Luxembourg feeder
+    abroad = Candidate("b", "B", [Vehicle("B Fund", "2", "form_d", "u", "2026-11-01", "N4", "a")])
+    decide(
+        abroad,
+        FirmLabel(
+            index=0, firm_type="re_investment_manager", us_hq=False, confidence=0.9, reason="Lux"
+        ),
+        cfg,
+    )
+    assert abroad.status == "rejected"
+
+
+def test_big_manager_funds_show_as_the_real_estate_arm():
+    from tripwire.discovery import sponsor_display
+
+    assert sponsor_display("Fidelity Core Real Estate Fund") == "Fidelity Real Estate"
+    assert (
+        sponsor_display("J.P. Morgan Real Estate Income Trust, Inc.") == "J.P. Morgan Real Estate"
+    )
+    assert (
+        sponsor_display("U.S. Real Estate Investment Fund, LLC")
+        == "U.S. Real Estate Investment Fund, LLC"
+    )
+    assert sponsor_display("Heitman") == "Heitman"
+
+
+def test_inner_capitals_and_pointer_only_8k_items():
+    import re
+
+    assert (
+        display_name("NEXPOINT DIVERSIFIED REAL ESTATE TRUST")
+        == "NexPoint Diversified Real Estate Trust"
+    )
+    item = "Item 2.01 Completion of Acquisition or Disposition of Assets. As previously disclosed in the Current Report"
+    assert re.match(r"\s*item 2\.01[^.]*\.\s*as previously disclosed", item, re.I)
+
+
+def test_offshore_vehicle_of_a_us_sponsor_is_not_rejected_as_non_us():
+    def lux(sponsor_states):
+        v = Vehicle("Acme Europe Real Estate Feeder III SCSp", "9", "form_d", "u", "2026-11-01", "N4", "a",
+                    offering=200e6, industry="Pooled Investment Fund")  # fmt: skip
+        v.sponsor_states = sponsor_states
+        return group([v])[0]
+
+    assert rule_reject(lux(["NC", "NC", "N4"]), 10e6) is None  # GP and managers in Charlotte
+    assert rule_reject(lux(["N4", "X0"]), 10e6).startswith("non-US: sponsor based in")
+    assert rule_reject(lux([]), 10e6).startswith("non-US")  # nothing says US: the vehicle decides
+
+
+def test_a_sponsor_of_only_lending_funds_is_lender_only():
+    from tripwire.discovery import strategy_problem
+
+    v = Vehicle("Larkspur Real Estate Lending Fund V - Hybrid Evergreen Feeder, LP", "1", "form_d", "u",
+                "2026-11-01", "CO", "a", offering=50e6, industry="Pooled Investment Fund")  # fmt: skip
+    assert strategy_problem(group([v])[0])[1].startswith("lender-only")

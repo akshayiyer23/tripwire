@@ -43,7 +43,12 @@ firm_type:
 - "title_or_insurance": title companies, insurers, escrow
 - "non_cre": not real estate at all (software, consumer, health care operators, banks, ...)
 - "unclear": the facts don't say enough
-us_hq: true if the firm is based in the United States, false if clearly abroad, null if unknown.
+us_hq: true if the SPONSOR firm is headquartered in the United States, false if it is clearly
+headquartered abroad, null if unknown. Judge the firm, not the fund vehicle: a US manager's
+Luxembourg or Cayman feeder, or a fund investing in Europe, is still a US firm.
+A firm is a real estate investor only if real estate is its MAIN strategy. A multi-strategy
+manager whose real estate is one sleeve among credit, infrastructure or private equity, a venture
+firm, and a platform that feeds investors into other managers' funds are "unclear" at best.
 confidence: 0 to 1, how sure you are of firm_type from these facts alone. Use under 0.7 when the
 only clue is a fund name.
 reason: at most 15 plain words saying why, with no person's name.

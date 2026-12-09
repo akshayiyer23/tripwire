@@ -238,10 +238,19 @@ _SHORT_WORDS = {"the", "and", "of", "for", "sun", "one", "two", "new", "oak", "b
                 "us", "at", "by", "in", "on", "to", "co", "inc", "net", "lab", "pac", "via"}  # fmt: skip
 
 
+# Brands with a capital inside the word; an all-caps SEC name can't show it.
+_INNER_CAPS = {"NEXPOINT": "NexPoint", "INVENTRUST": "InvenTrust", "CUBESMART": "CubeSmart",
+               "EASTGROUP": "EastGroup", "LXP": "LXP", "BRIGHTSPIRE": "BrightSpire",
+               "MACERICH": "Macerich", "REXFORD": "Rexford", "PROLOGIS": "Prologis",
+               "NETSTREIT": "NETSTREIT", "SMARTSTOP": "SmartStop", "INPOINT": "InPoint"}  # fmt: skip
+
+
 def _word_case(w: str) -> str:
     """One word of an all-caps name: 'JLLX' and 'BXP' stay (no vowels: an acronym), 'S2' stays,
     'SIMON' -> 'Simon', "MACERICH'S" -> "Macerich's"."""
     core = re.sub(r"[^A-Za-z0-9]", "", w)
+    if core.upper() in _INNER_CAPS:  # "NEXPOINT" -> "NexPoint"
+        return w.upper().replace(core.upper(), _INNER_CAPS[core.upper()])
     if core.upper() in _NAME_ACRONYMS or any(ch.isdigit() for ch in core):
         return w
     if len(core) >= 2 and not re.search(r"[AEIOUY]", core):

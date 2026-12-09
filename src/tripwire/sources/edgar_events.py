@@ -152,6 +152,11 @@ def company_events(
                 jobs.append(("8k_press", pr[0], pr[1], pr[2]))
         for kind, url, headline, text in jobs:
             lab = classify_filing(llm, c.name, kind, text)
+            if kind == "8k_2.01" and re.match(
+                r"\s*item 2\.01[^.]*\.\s*as previously disclosed", text, re.I
+            ):
+                # the item only points back to an earlier 8-K: say what it reports, not the pointer
+                headline = "Completed a previously disclosed acquisition or disposition of assets (8-K Item 2.01)"
             if kind == "8k_5.02":
                 # Officer-change summaries tend to name the person; use a template instead.
                 headline = (

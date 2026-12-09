@@ -428,6 +428,22 @@ def lookup(
         console.print(lk.render(r), highlight=False)
 
 
+@app.command(name="discover:reset")
+def discover_reset(config: str = ConfigOpt) -> None:
+    """Forget all discovered firms (to re-judge them under new rules) and rebuild dbt."""
+    from tripwire import discovery as dv
+    from tripwire.dbt_runner import run_dbt
+
+    cfg = load_config(config)
+    gone = dv.reset(cfg)
+    run_dbt("build", cfg.name)
+    console.print(
+        "Removed: "
+        + ", ".join(f"{t} {n}" for t, n in gone.items())
+        + ". Now run tripwire discover."
+    )
+
+
 @app.command(name="eval")
 def eval_cmd(config: str = ConfigOpt) -> None:
     """Precision@5 / @25 of your labels: model vs hiring-only, holdout and all (Stage 9)."""
