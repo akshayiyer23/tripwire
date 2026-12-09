@@ -86,7 +86,8 @@ raw as (
                 s.score, s.fit_points, s.timing_points, coalesce(s.hiring_points, 0),
                 coalesce(s.event_points, 0), coalesce(s.leader_points, 0), s.bonus_multiplier,
                 s.pattern_multiplier
-            )
+            ) || case when s.lender_multiplier < 1
+                then printf(', then x lender %.2f (mostly lends, does not buy)', s.lender_multiplier) else '' end
         end as score_breakdown
     from {{ ref('account_scores') }} s
     left join parts p on p.config_name = s.config_name and p.company_id = s.company_id

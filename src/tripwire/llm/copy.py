@@ -224,8 +224,31 @@ def display_name(company: str) -> str:
     while _LEGAL.search(name):
         name = _LEGAL.sub("", name).strip().rstrip(",")
     if name.isupper():
-        name = name.title().replace("Reit", "REIT").replace("'S", "'s")
+        name = " ".join(_word_case(w) for w in name.split())
     return name
+
+
+# Acronyms an all-caps SEC name may hold that the no-vowel rule can't spot (it has a vowel).
+_NAME_ACRONYMS = {"AMH", "EPR", "CBRE", "REIT", "REITS", "DPEG", "BSR", "IIP", "ESRT", "GEO", "ACRE",
+                  "USA", "US", "LLC", "LP", "II", "III", "IV", "VI", "VII", "VIII", "IX", "JBG", "SL", "NNN"}  # fmt: skip
+
+
+_SHORT_WORDS = {"the", "and", "of", "for", "sun", "one", "two", "new", "oak", "bay", "sky", "red", "air",
+                "sea", "far", "big", "top", "key", "ark", "elm", "ivy", "gem", "ace", "all", "art", "go",
+                "us", "at", "by", "in", "on", "to", "co", "inc", "net", "lab", "pac", "via"}  # fmt: skip
+
+
+def _word_case(w: str) -> str:
+    """One word of an all-caps name: 'JLLX' and 'BXP' stay (no vowels: an acronym), 'S2' stays,
+    'SIMON' -> 'Simon', "MACERICH'S" -> "Macerich's"."""
+    core = re.sub(r"[^A-Za-z0-9]", "", w)
+    if core.upper() in _NAME_ACRONYMS or any(ch.isdigit() for ch in core):
+        return w
+    if len(core) >= 2 and not re.search(r"[AEIOUY]", core):
+        return w
+    if 2 <= len(core) <= 3 and core.lower() not in _SHORT_WORDS:  # "UDR", "AMH", "IRT"
+        return w
+    return w.title().replace("'S", "'s")
 
 
 def firm_variants(company: str) -> list[str]:
@@ -308,6 +331,12 @@ def shared_phrase(a: str, b: str, n: int = 5, min_content: int = 0) -> str | Non
 _USUALLY = re.compile(r"\busually means?\b", re.I)
 
 
+# "IC memos" is fine for a firm with an investment committee, but it reads as a template when
+# every opener says it: at most MAX_IC_PER_RUN openers a run, and never for a small sponsor.
+_IC = re.compile(r"\bIC\b|investment committee|investment memos?", re.I)
+MAX_IC_PER_RUN = 2
+
+
 @dataclass
 class Ledger:
     """Sentence 2s already used in this run. No two openers may share a 5-word run in sentence 2,
@@ -317,6 +346,11 @@ class Ledger:
 
     def problems(self, s2: str) -> list[str]:
         out = []
+        if (
+            _IC.search(s2)
+            and sum(bool(_IC.search(x)) for x in self.second_sentences) >= MAX_IC_PER_RUN
+        ):
+            out.append(f"'IC memos' already used in {MAX_IC_PER_RUN} openers this run")
         if _USUALLY.search(s2) and any(_USUALLY.search(x) for x in self.second_sentences):
             out.append("'usually means' already used")
         for prev in self.second_sentences:
@@ -337,6 +371,7 @@ class CopyContext:
     company: str  # as in the database
     source: str  # all facts this draft may use (hook facts, signal text, start date)
     ledger: Ledger = field(default_factory=Ledger)  # sentence 2s used by earlier openers
+    has_ic: bool = True  # False for a small sponsor: no investment committee to write memos for
 
     @property
     def display(self) -> str:
@@ -397,6 +432,10 @@ def check_opener(text: str, ctx: CopyContext) -> list[str]:
     guess = _OPENER_GUESS.search(text)
     if guess:
         problems.append(f"guesses a motive: '{guess.group(0)}'")
+    if not ctx.has_ic and _IC.search(text):
+        problems.append(
+            "mentions IC memos / a committee, but this sponsor has no investment committee"
+        )
     if len(s) > 1:
         problems += ctx.ledger.problems(s[1])
         problems += question_problems(s[1])
@@ -533,6 +572,14 @@ PAIN_QUESTIONS = {
         "Is lender reporting for the newer properties handled the same way as the rest of the portfolio today?",
         "Has pulling the numbers for investor updates become more work for your team this year, or held steady?",
     ],
+    "deal_fund_sponsor": [
+        "How many properties is your team underwriting right now compared with earlier this year?",
+        "Is underwriting new properties and updating your investors keeping the team busy, or still manageable?",
+        "Who on your small team handles the underwriting when a new property comes in, and how much is it?",
+        "How long does it take your team to get a new property from first look to a decision right now?",
+        "Are investor updates taking more of the team's week as the number of properties grows, or about the same?",
+        "Does your team still track each property's numbers by hand, or is that already in one system?",
+    ],
     "leader_change": [
         "With a new leader setting priorities, are the reports your team sends up changing this quarter?",
         "Has the leadership change brought new reporting requests to your team, or is it business as usual so far?",
@@ -575,6 +622,7 @@ def template_opener(lead_fact: str, pain_key: str, ledger: Ledger | None = None)
 # Open, easy questions tied to the reader's job (one line to answer), per pain.
 FOLLOWUP_QUESTIONS = {
     "deal_fund": "How is the team splitting the extra underwriting right now?",
+    "deal_fund_sponsor": "How does the team get a new property from first look to a decision today?",
     "new_leader": "What's first on your list for the reporting you inherited?",
     "leader_change": "What is the new leadership asking your team for that it didn't before?",
     "analyst_hiring": "How is the team covering deal work until that seat is filled?",
@@ -863,6 +911,7 @@ def write_opener(
 
 PAINS_FOR_FOLLOWUP = {
     "deal_fund": "more deals to screen and underwrite with the same team",
+    "deal_fund_sponsor": "more properties to underwrite and more investor updates with a small team",
     "new_leader": "reviewing the reporting and tools they inherited",
     "leader_change": "new reporting asks for the reader's team after a leadership change",
     "analyst_hiring": "deal work piling up faster than they can hire",

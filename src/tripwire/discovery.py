@@ -20,10 +20,12 @@ stored or shown. Every host, SEC included, is read at 1 request per second.
 from __future__ import annotations
 
 import re
+import sys
+import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel
 
@@ -38,6 +40,7 @@ from tripwire.robots import Robots
 from tripwire.settings import DB_PATH
 from tripwire.sources.form_d import REAL_ESTATE_INDUSTRIES, doc_url
 from tripwire.spend import SpendCapExceeded
+from tripwire.vehicles import DST_SPONSORS, single_asset_reason
 
 EFTS = "https://efts.sec.gov/LATEST/search-index"
 US_CODES = set(STATES.values()) | {"DC"}
@@ -86,6 +89,7 @@ _ROMAN = re.compile(r"^(?:[ivx]{1,5}|\d{1,4}|[a-z]|[ivx]+-[a-z0-9]+|\d+[a-z]?)$"
 def _tokens(name: str) -> list[str]:
     t = name.lower().replace("’", "'")
     t = re.sub(r"\(.*?\)", " ", t)  # "(CIK 0001234)", "(DE)", tickers
+    t = re.sub(r"\(.*$", " ", t)  # a name cut off inside a bracket: "BDT & MSD PARTNERS (..."
     t = re.sub(r"\b([a-z]+)-([ivx]+|\d+)\b", r"\1 \2", t)  # "trust-v" -> "trust v"
     return [w for w in re.split(r"[\s,/]+", t.strip(" .,")) if w and w.strip(".'")]
 
@@ -102,13 +106,23 @@ def sponsor_key(name: str) -> str | None:
     first = toks[0]
     if first in _STRATEGY:
         return None  # "U.S. Real Estate Investment Fund": nothing names a sponsor
-    if first in _COMMON and len(toks) > 1:
+    if (first in _COMMON or len(first.replace(".", "")) <= 3) and len(toks) > 1:
         return f"{first} {toks[1]}"
     return first
 
 
-def brand_title(key: str) -> str:
-    return " ".join(w.upper() if len(w) <= 3 else w.capitalize() for w in key.split())
+def brand_title(key: str, source_name: str = "") -> str:
+    """The brand as the filing writes it ("JLLX", "Bridge33"), else title case."""
+    words = []
+    for w in key.split():
+        m = re.search(r"\b" + re.escape(w) + r"\b", source_name, re.I)
+        orig = m.group(0) if m else w
+        shouting = orig.isupper() and len(orig) > 4  # "LARKSPUR" -> "Larkspur"; keep "JLLX", "DPEG"
+        if m and not orig.islower() and not shouting:
+            words.append(orig)
+        else:
+            words.append(w.upper() if len(w) <= 3 else w.capitalize())
+    return " ".join(words)
 
 
 # -- candidates ------------------------------------------------------------------------------------
@@ -199,7 +213,8 @@ def _hits(http: HttpClient, q: str, forms: str, start: date, end: date):
 
 
 def _display(name: str) -> str:
-    return re.sub(r"\s*\((?:CIK [^)]*|[A-Z0-9.,\- ]{1,30})\)", "", name).strip()
+    name = re.sub(r"\s*\((?:CIK [^)]*|[A-Z0-9.,\- ]{1,30})\)", "", name)
+    return re.sub(r"\s*\([^)]*$", "", name).strip()  # an unclosed bracket: the name was cut off
 
 
 def form_d_vehicles(http: HttpClient, today: date, days: int) -> list[Vehicle]:
@@ -285,8 +300,10 @@ def group(vehicles: list[Vehicle]) -> list[Candidate]:
     by_key: dict[str, Candidate] = {}
     for v in vehicles:
         k = sponsor_key(v.name) or f"cik:{v.cik}"
+        if k in DST_SPONSORS:  # a known sponsor's 1031 program: the sponsor is the candidate
+            k = sponsor_key(DST_SPONSORS[k]) or k
         c = by_key.setdefault(
-            k, Candidate(k, brand_title(k) if not k.startswith("cik:") else v.name)
+            k, Candidate(k, brand_title(k, v.name) if not k.startswith("cik:") else v.name)
         )
         c.vehicles.append(v)
     # same street address + ZIP: one sponsor (an unnamed vehicle joins the named one)
@@ -318,10 +335,13 @@ class Known:
     domains: set[str]
     keys: set[str]
     names: set[str]
+    tickers: set[str] = field(default_factory=set)
 
     def matches(self, c: Candidate) -> bool:
         return (
-            any(v.cik in self.ciks for v in c.vehicles if v.source == "edgar_8k")
+            any(v.cik in self.ciks for v in c.vehicles)  # a Form D the firm itself filed counts too
+            or c.name.strip().upper()
+            in self.tickers  # a headline naming the firm by its ticker ("MAA")
             or (c.domain or "") in self.domains
             or c.key in self.keys
             or normalize_name(c.name) in self.names
@@ -336,6 +356,9 @@ def known_firms(cfg: Config) -> Known:
             "select name, cik, lower(domain) from silver.stg_companies where config_name = ?",
             [cfg.name],
         ).fetchall()
+        tickers = {t for (t,) in con.execute(
+            "select upper(ticker) from silver.stg_companies where config_name = ? and ticker is not null",
+            [cfg.name]).fetchall()}  # fmt: skip
         seen = con.execute(
             "select distinct candidate_key from bronze.raw_discovered where config_name = ? and status <> 'deferred'",
             [cfg.name],
@@ -344,13 +367,39 @@ def known_firms(cfg: Config) -> Known:
         con.close()
     keys = {sponsor_key(n) for n, _, _ in rows} - {None}
     return Known({c for _, c, _ in rows if c}, {d for _, _, d in rows if d}, keys | {k for (k,) in seen},
-                 {normalize_name(n) for n, _, _ in rows})  # fmt: skip
+                 {normalize_name(n) for n, _, _ in rows}, tickers)  # fmt: skip
 
 
 # -- fit -------------------------------------------------------------------------------------------
 
 
+def is_excluded_candidate(c: Candidate, cfg: Config, http: HttpClient) -> bool:
+    from tripwire.models import Company
+    from tripwire.sources.edgar_universe import fetch_tickers, is_excluded
+
+    if not cfg.universe.exclude:
+        return False
+    global _TICKERS
+    if _TICKERS is None:
+        try:
+            _TICKERS = {cik: v["ticker"] for cik, v in fetch_tickers(http).items()}
+        except Exception:
+            _TICKERS = {}
+    names = [(c.name, c.cik)] + [
+        (v.name, v.cik if v.source == "edgar_8k" else None) for v in c.vehicles
+    ]
+    return any(is_excluded(Company(name=n, source="edgar", cik=cik, ticker=_TICKERS.get(cik or "")),
+                           cfg.universe.exclude) for n, cik in names)  # fmt: skip
+
+
+_TICKERS: dict[str, str] | None = None
+
+
 def rule_reject(c: Candidate, min_offering: float) -> str | None:
+    if c.vehicles and all(v.source == "form_d" for v in c.vehicles):
+        reasons = [single_asset_reason(v.name) for v in c.vehicles]
+        if all(reasons):
+            return f"single-asset vehicle: {reasons[0]}, not a firm"
     states = {v.state for v in c.vehicles if v.state}
     if states and not states & US_CODES:
         return f"non-US: based in {sorted(states)[0]}"
@@ -416,44 +465,81 @@ def decide(c: Candidate, label: FirmLabel | None, cfg: Config) -> None:
 AUTOCOMPLETE = "https://autocomplete.clearbit.com/v1/companies/suggest"
 
 
+_RE_STRONG = re.compile(
+    r"\b(real estate|realty|reits?|multifamily|apartments|propert(?:y|ies)|investments?|investors?|"
+    r"funds?|portfolios?|acquisitions?|asset management|commercial real estate)\b",
+    re.I,
+)
+
+
+_RE_SPECIFIC = re.compile(
+    r"\b(real estate|realty|reits?|multifamily|apartments|propert(?:y|ies)|commercial real estate)\b",
+    re.I,
+)
+# a US firm's site: .com / .net / .org / .us, never a country domain ("principal.com.hk")
+_US_TLD = re.compile(r"\.(com|net|org|us|co|io|group|partners|capital|properties|realty)$", re.I)
+
+
+def names_brand(text: str, key: str) -> bool:
+    """The brand as whole words ("ta realty" in "TA Realty Advisors"), never a substring."""
+    return bool(
+        re.search(r"\b" + r"[\s.\-]+".join(map(re.escape, key.split())) + r"\b", text, re.I)
+    )
+
+
+def domain_guessable(key: str) -> bool:
+    """A short brand ("ta", "br", "zt") matches too many sites: no guessing, needs_domain."""
+    return len(key.replace(" ", "")) >= 4 and not key.startswith("cik:")
+
+
 def site_says(http: HttpClient, robots: Robots, domain: str, key: str) -> str | None:
-    """The homepage's title + opening text if it names the firm and talks about real estate."""
+    """The homepage's opening text if it names the firm (whole words) and talks about real estate
+    investing (at least two distinct terms like real estate, properties, investment, fund)."""
     url = f"https://{domain}/"
-    if not robots.allowed(url):
-        return None
     try:
+        if not robots.allowed(url):
+            return None
         r = http.get(url, source="pages", ttl_hours=24 * 30)
     except Exception:
         return None
     if not r.ok:
         return None
-    text = html_to_text(r.text, url)[0][:3000]
-    words = key.split()
-    if (
-        all(w in text.lower() for w in words)
-        and _RE_WORDS.search(text)
-        or re.search(r"\binvest", text, re.I)
-        and all(w in text.lower() for w in words)
-    ):
-        return " ".join(text.split())[:400]
+    text = " ".join(html_to_text(r.text, url)[0][:4000].split())
+    terms = {m.lower() for m in _RE_STRONG.findall(text)}
+    real_estate = _RE_SPECIFIC.search(text)  # "investors" and "portfolio" alone fit a biotech too
+    if names_brand(text, key) and len(terms) >= 2 and real_estate:
+        return text[:400]
     return None
 
 
 def resolve_domain(http: HttpClient, robots: Robots, c: Candidate) -> str:
     """Sets c.domain (verified against the site) and returns what the homepage says."""
-    if c.key.startswith("cik:"):
+    if c.cik:  # an SEC filer: its own 8-Ks name its website (the universe uses the same rule)
+        from tripwire.sources.domains import choose_domain, domains_from_8ks
+
+        try:
+            m = choose_domain(c.name, None, domains_from_8ks(http, c.cik), [])
+        except Exception:
+            m = None
+        if m:
+            c.domain, c.domain_via = m.domain, "edgar_8k"
+            return ""
+    if not domain_guessable(c.key):
         return ""
     guesses: list[str] = []
     try:
         if robots.allowed(f"{AUTOCOMPLETE}?query=x"):
             r = http.get(AUTOCOMPLETE, source="pages", ttl_hours=24 * 30, params={"query": c.name})
             if r.ok:
-                guesses += [s["domain"] for s in r.json()[:3] if s.get("domain")]
+                guesses += [s["domain"] for s in r.json()[:3]
+                            if s.get("domain") and names_brand(s.get("name", ""), c.key)]  # fmt: skip
     except Exception:
         pass
     flat = c.key.replace(" ", "")
     guesses += [f"{flat}.com", f"{flat}capital.com", f"{flat}partners.com"]
     for d in dict.fromkeys(guesses):
+        if not _US_TLD.search(d):
+            continue
         said = site_says(http, robots, d, c.key)
         if said:
             c.domain, c.domain_via = d, "site_check"
@@ -477,8 +563,14 @@ class Funnel:
     rejected: int = 0
     deferred: int = 0
     scored: int = 0
+    excluded: int = 0  # on the config's exclude list: dropped, never shown
     found: list[Candidate] = field(default_factory=list)
     timed_out: dict[str, str] = field(default_factory=dict)  # host -> URL skipped after 15s
+
+
+def progress(msg: str) -> None:
+    """A line on stderr per phase, so a slow phase is visible instead of looking hung."""
+    print(f"[discover {datetime.now():%H:%M:%S}] {msg}", file=sys.stderr, flush=True)
 
 
 def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: int,
@@ -486,8 +578,12 @@ def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: 
     f = Funnel()
     robots = Robots(http)
     sics = {str(s) for s in cfg.discovery.sic_codes}
+    t0 = time.monotonic()
     fd = form_d_vehicles(http, today, days)
     ek = eight_k_vehicles(http, today, days, sics)
+    progress(
+        f"search: {len(fd)} Form D issuers, {len(ek)} 8-K filers ({time.monotonic() - t0:.0f}s)"
+    )
     wv = wire_vehicles or []
     vehicles = fd + ek + wv
     f.candidates = len(vehicles)
@@ -498,7 +594,12 @@ def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: 
     fresh = [v for v in vehicles if not (sponsor_key(v.name) in known.keys or v.cik in known.ciks)]
     groups = group(fresh)
     f.known = len(group(vehicles)) - len(groups)
-    for c in groups:  # one Form D read per sponsor (its newest filing), more only if needed
+    progress(f"dedupe: {len(groups)} new sponsors to read ({time.monotonic() - t0:.0f}s)")
+    for i, c in enumerate(
+        groups, 1
+    ):  # one Form D read per sponsor (its newest filing), more only if needed
+        if i % 25 == 0:
+            progress(f"  Form D read {i}/{len(groups)} ({time.monotonic() - t0:.0f}s)")
         fds = sorted(
             (v for v in c.vehicles if v.source == "form_d"), key=lambda v: v.filed, reverse=True
         )
@@ -510,6 +611,11 @@ def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: 
             ):
                 break
     groups = [c for c in group([v for c in groups for v in c.vehicles]) if not known.matches(c)]
+    # the config's exclude list (customers, do-not-contact) wins over everything: matched on the
+    # firm's or a vehicle's name, or an SEC filer's ticker. Dropped here, never saved or scored.
+    excluded = {c.key for c in groups if is_excluded_candidate(c, cfg, http)}
+    f.excluded = len(excluded)
+    groups = [c for c in groups if c.key not in excluded]
     f.after_dedupe = len(groups)
 
     todo = []
@@ -522,6 +628,9 @@ def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: 
             todo.append(c)
     # biggest first, so the per-run cap keeps the most substantial firms
     todo.sort(key=lambda c: c.max_offering, reverse=True)
+    progress(
+        f"fit: {len(todo)} to classify, {f.rule_rejected} rejected by rule ({time.monotonic() - t0:.0f}s)"
+    )
     for i in range(0, len(todo), CLASSIFY_BATCH):
         batch = todo[i : i + CLASSIFY_BATCH]
         try:
@@ -546,11 +655,14 @@ def discover(cfg: Config, http: HttpClient, llm: LLM | None, today: date, days: 
             "deferred",
             f"over this run's cap of {cfg.discovery.max_new_per_run} new firms",
         )
-    for c in todo:
-        if c.status in ("accepted", "review"):
-            resolve_domain(http, robots, c)
-            if c.domain and known.matches(c):
-                c.status, c.reason = "known", "already in the universe (same domain)"
+    need = [c for c in todo if c.status == "accepted"]  # only scored firms need a domain now
+    progress(f"domains: {len(need)} firms ({time.monotonic() - t0:.0f}s)")
+    for i, c in enumerate(need, 1):
+        if i % 25 == 0:
+            progress(f"  domain {i}/{len(need)} ({time.monotonic() - t0:.0f}s)")
+        resolve_domain(http, robots, c)
+        if c.domain and known.matches(c):
+            c.status, c.reason = "known", "already in the universe (same domain)"
     f.found = groups
     f.timed_out = dict(http.timed_out)
     for s in ("accepted", "review", "rejected", "deferred"):

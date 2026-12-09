@@ -71,3 +71,45 @@ def test_sec_entity_match_is_strict():
     assert lk.same_entity(n("UDR"), n("UDR, Inc."))
     assert not lk.same_entity(n("Notion"), n("Notion Capital III LP"))  # a different firm
     assert not lk.same_entity(n("Bridge"), n("Bridge Investment Group Holdings Inc."))
+
+
+def test_sponsor_funds_are_found_by_the_sponsors_office_address():
+    from datetime import date
+
+    from tripwire.sources import form_d as fd
+
+    assert fd.street_parts("111 EAST SEGO LILY DRIVE") == fd.street_parts(
+        "111 E. Sego Lily Dr., Suite 400"
+    )
+    assert fd.street_parts("112 East Sego Lily Drive") != fd.street_parts(
+        "111 East Sego Lily Drive"
+    )
+
+    def xml(street, zipc):
+        return (f"<edgarSubmission><issuerAddress><street1>{street}</street1><zipCode>{zipc}</zipCode>"
+                "</issuerAddress></edgarSubmission>")  # fmt: skip
+
+    docs = {"1": xml("111 E. Sego Lily Dr.", "84070-1234"), "2": xml("112 East Sego Lily Drive", "84070"),
+            "3": xml("111 East Sego Lily Drive", "10001")}  # fmt: skip
+    assert fd._suite("SUITE 400") == fd._suite("Ste. 400") == "400" and fd._suite("") == ""
+
+    class R:
+        def __init__(self, text=None, data=None):
+            self.ok, self.status, self.text, self._d = True, 200, text, data
+
+        def json(self):
+            return self._d
+
+    class Http:
+        def get(self, url, **kw):
+            if "efts" in url:
+                hits = [{"_id": f"000{i}-26-000001:primary_doc.xml",
+                         "_source": {"ciks": [i], "form": "D", "file_date": "2026-11-04"}} for i in docs]  # fmt: skip
+                return R(data={"hits": {"hits": hits}})
+            cik = url.split("/data/")[1].split("/")[0]
+            return R(text=docs[str(int(cik))])
+
+    found = fd.filings_at_address(
+        Http(), ("111 EAST SEGO LILY DRIVE", "84070"), date(2026, 12, 8), 90
+    )
+    assert [f[0] for f in found] == ["1"]  # same building and ZIP; not 112, not another ZIP

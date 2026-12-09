@@ -367,11 +367,12 @@ def discover(
     f = dv.discover(cfg, ctx.http, ctx.llm, today, days, wires)
     dv.save(cfg, ctx.run_id, f)
     console.print(f"Candidates: {f.candidates} ({dict(f.by_source)})")
-    console.print(f"After dedupe: {f.after_dedupe} new firms ({f.known} sponsors already known)")
+    console.print(f"After dedupe: {f.after_dedupe} new firms ({f.known} sponsors already known, "
+                  f"{f.excluded} on the exclude list)")  # fmt: skip
     console.print(f"Fit: {f.accepted} accepted, {f.review} to review, {f.rejected} rejected "
                   f"({f.rule_rejected} by rule), {f.deferred} deferred")  # fmt: skip
     for host, url in f.timed_out.items():
-        console.print(f"[yellow]  timed out (skipped): {host} {url}[/yellow]")
+        console.print(f"[yellow]  skipped (timed out or unreachable): {host} {url}[/yellow]")
     new = [
         c
         for c in dv.accepted_companies(cfg)
@@ -539,7 +540,22 @@ def labels_import(
     from tripwire.dbt_runner import run_dbt
 
     cfg = load_config(config)
+    sheets = sorted(
+        p
+        for p in labels.LABELS_DIR.glob(f"label_session_{cfg.name}*.csv")
+        if not p.name.endswith(".key.csv")
+    )
+    if file is None and len(sheets) > 1:
+        names = "\n  ".join(str(p) for p in sheets)
+        raise typer.BadParameter(
+            f"{len(sheets)} label sheets exist; say which with --file:\n  {names}"
+        )
     path = file or labels.sheet_path(cfg)
+    done = labels.already_imported(cfg, path)
+    if done:
+        console.print(
+            f"[yellow]{path.name} was already imported ({done} labels); the latest label per firm counts.[/yellow]"
+        )
     r = labels.import_session(cfg, path)
     for e in r.errors or []:
         console.print(f"[yellow]{e}[/yellow]")

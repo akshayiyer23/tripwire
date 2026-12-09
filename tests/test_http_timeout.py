@@ -71,4 +71,37 @@ def test_lookups_list_timed_out_hosts_as_could_not_check(tmp_path):
     http = HttpClient(tmp_path, "test", total_timeout=15)
     http.timed_out["slow.example"] = "https://slow.example/careers"
     note = timed_out_notes(http)[0]
-    assert note.startswith("timed out: slow.example") and "15s" in note and "skipped" in note
+    assert (
+        note.startswith("timed out or unreachable: slow.example")
+        and "15s" in note
+        and "skipped" in note
+    )
+
+
+def test_server_errors_are_remembered_for_hours_not_forever(tmp_path):
+    import httpx
+
+    from tripwire import http as h
+
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(504, text="Gateway Time-out")
+
+    c = HttpClient(tmp_path, "test", transport=httpx.MockTransport(handler), max_retries=0)
+    assert c.get("https://www.sec.gov/x", source="edgar", ttl_hours=None).status == 504
+    assert c.get(
+        "https://www.sec.gov/x", source="edgar", ttl_hours=None
+    ).from_cache  # no second try
+    assert len(calls) == 1
+    # after ERROR_TTL_HOURS it is fetched again, even for "cache forever" documents
+    path = next(tmp_path.rglob("*.json"))
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    entry = json.loads(path.read_text())
+    entry["fetched_at"] = (datetime.now(UTC) - timedelta(hours=h.ERROR_TTL_HOURS + 1)).isoformat()
+    path.write_text(json.dumps(entry))
+    c.get("https://www.sec.gov/x", source="edgar", ttl_hours=None)
+    assert len(calls) == 2

@@ -11,3 +11,4 @@ acceleration_ratio,2.0,Last-30-day signals must be this many times the 180-day m
 acceleration_min_signals,2,At least this many signals in the last 30 days
 combo_capital_bonus,0.15,"Fund close or raise + hiring: deploying new capital"
 combo_leader_bonus,0.15,"New leader + hiring: a new leader building a team"
+lender_factor,0.5,"A commercial mortgage lender (from its 10-K): its whole score counts half. It lends against property more than it buys"

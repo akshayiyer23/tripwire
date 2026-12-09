@@ -138,6 +138,48 @@ def classify_focus(resi: int, comm: int, sector_hits: dict[str, int], cre_hits: 
     return None
 
 
+# Commercial mortgage lenders. Step 1 (free, from the saved counts): commercial-mortgage language
+# against property-type language. Owners sit under 0.8, so only firms at 0.8+ go to step 2.
+# Step 2: their 10-K re-read for lending language (loan originations, borrowers, loans held for
+# investment, ...) against owning language (tenants, occupancy, square feet, ...). Measured on the
+# 35 firms at 0.8+ (build log #88): every lender scored 1.7 or more, every owner 0.66 or less.
+SCREEN_RATIO = 0.8
+LENDING_MIN = 40
+LENDING_RATIO = 1.5
+_LENDING = re.compile(
+    r"\b(?:first|senior|mezzanine|bridge|whole|subordinate[d]?|commercial mortgage) (?:mortgage )?loans?\b"
+    r"|\bloan originations?\b|\boriginat\w+ (?:of )?(?:commercial )?(?:real estate )?(?:mortgage )?loans\b"
+    r"|\bloan portfolio\b|\bloans held for investment\b|\bborrowers?\b",
+    re.I,
+)
+_OWNING = re.compile(
+    r"\btenants?\b|\boccupan(?:cy|t)\b|\bsquare feet\b|\brentable\b|\bleased (?:to|by)\b"
+    r"|\bour properties\b|\bacres\b",
+    re.I,
+)
+
+
+def lending_counts(http: HttpClient, url: str, cache_dir: Path) -> tuple[int, int]:
+    """(lending, owning) mentions in a 10-K's first PREFIX_BYTES; cached per filing."""
+    path = cache_dir / "tenk_lending_v1" / (url.rsplit("/", 2)[-2] + ".json")
+    if path.exists():
+        return tuple(json.loads(path.read_text()))
+    r = http.get_prefix(url, source="edgar", max_bytes=PREFIX_BYTES)
+    t = html_to_text(r.text, url)[0] if r.ok else ""
+    out = (len(_LENDING.findall(t)), len(_OWNING.findall(t)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out))
+    return out
+
+
+def is_commercial_lender(commercial_hits: int, cre_hits: int, counts=None) -> bool:
+    """`counts`: a callable returning (lending, owning), only called for firms past the screen."""
+    if commercial_hits / (cre_hits + 1) < SCREEN_RATIO or counts is None:
+        return False
+    lending, owning = counts()
+    return lending >= LENDING_MIN and lending / (owning + 1) >= LENDING_RATIO
+
+
 @dataclass
 class TenKFacts:
     filing_url: str | None = None

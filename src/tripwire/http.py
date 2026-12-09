@@ -24,6 +24,10 @@ RATE_LIMITS = {"sec.gov": 8.0}
 DEFAULT_RATE = 1.0
 # Statuses worth caching: success, and "not found" (e.g. "this company has no Greenhouse board").
 CACHEABLE = {200, 404}
+# A server error that survived the retries is remembered for ERROR_TTL_HOURS, so a rerun doesn't
+# spend ~20s of retries on every document SEC is failing to serve that day.
+ERROR_STATUSES = {500, 502, 503, 504}
+ERROR_TTL_HOURS = 6
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
@@ -133,6 +137,8 @@ class HttpClient:
         if not path.exists():
             return None
         entry = json.loads(path.read_text())
+        if entry["status"] in ERROR_STATUSES:
+            ttl_hours = ERROR_TTL_HOURS if ttl_hours is None else min(ttl_hours, ERROR_TTL_HOURS)
         if ttl_hours is not None:
             age_h = (
                 datetime.now(UTC) - datetime.fromisoformat(entry["fetched_at"])
@@ -169,7 +175,7 @@ class HttpClient:
         resp = self._send_with_retries(method, url, params, json_body, headers)
         self.network_calls[source] += 1
         result = Response(resp.status_code, resp.text, str(resp.url), from_cache=False)
-        if cache and resp.status_code in CACHEABLE:
+        if cache and (resp.status_code in CACHEABLE or resp.status_code in ERROR_STATUSES):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(
                 json.dumps(
@@ -253,6 +259,11 @@ class HttpClient:
                 resp = self._fetch(method, url, params, json_body, headers)
             except HostTimedOut:
                 raise  # never retried: the host is skipped for the rest of the run
+            except httpx.ConnectError:
+                # DNS failure or refused connection: retrying won't help (a guessed domain that
+                # doesn't exist). The host is skipped for the rest of the run.
+                self.timed_out.setdefault(httpx.URL(url).host, url)
+                raise
             except httpx.TransportError as exc:
                 last_exc = exc
             else:

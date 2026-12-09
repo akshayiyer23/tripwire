@@ -198,7 +198,9 @@ def sec_entity(http, query: str) -> dict | None:
         return {"cik": cik, "name": j.get("name") or name, "sic": j.get("sic"),
                 "sic_text": j.get("sicDescription"), "state": biz.get("stateOrCountry"),
                 "website": (j.get("website") or "").replace("https://", "").replace("http://", "").strip("/") or None,
-                "tickers": j.get("tickers") or []}  # fmt: skip
+                "tickers": j.get("tickers") or [],
+                "street_zip": (biz.get("street1") or "", (biz.get("zipCode") or "")[:5],
+                               biz.get("street2") or "")}  # fmt: skip
     return None
 
 
@@ -373,6 +375,16 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
 
     sec = sec_entity(ctx.http, query)
     name = sec["name"] if sec else query
+    from tripwire.sources.edgar_universe import is_excluded
+
+    tickers = (sec or {}).get("tickers") or [None]
+    probes = [Company(name=n, source="edgar", cik=(sec or {}).get("cik"), ticker=t)
+              for n in {query, name} for t in tickers]  # fmt: skip
+    if any(is_excluded(p, cfg.universe.exclude) for p in probes):
+        return LookupResult(query, name, domain, (sec or {}).get("cik"), (sec or {}).get("state"), None,
+                            False, "NOT A FIT",
+                            ["On this config's exclude list (an existing customer or do-not-contact)."],
+                            as_of=today.isoformat())  # fmt: skip
     if not sec:
         missing.append("SEC: no filer by this name, so no 8-K or Form D history by CIK")
     domain = (domain or (sec or {}).get("website") or "").lower() or None
@@ -414,7 +426,7 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
     c = Company(name=name, source="seed", cik=sec["cik"] if sec else None, domain=domain,
                 domain_via="given" if domain else None, hq_state=state if us else state,
                 company_type=firm_type if firm_type in cfg.fit.company_types else None,
-                sic=(sec or {}).get("sic"))  # fmt: skip
+                sic=(sec or {}).get("sic"), street_zip=(sec or {}).get("street_zip"))  # fmt: skip
     step_enrich(ctx, [c])
     con = db.connect(DB_PATH)
     try:
@@ -454,7 +466,7 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
 
 def timed_out_notes(http) -> list[str]:
     """One "couldn't check" line per host that ran past the total time limit."""
-    return [f"timed out: {host} sent no full answer in {http.total_timeout:g}s, so it was skipped ({url})"
+    return [f"timed out or unreachable: {host} gave no full answer within {http.total_timeout:g}s, so it was skipped ({url})"
             for host, url in http.timed_out.items()]  # fmt: skip
 
 

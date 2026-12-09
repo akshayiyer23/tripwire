@@ -284,6 +284,18 @@ def read_session(cfg: Config, path: Path) -> tuple[list[dict], list[str]]:
     return rows, errors
 
 
+def already_imported(cfg: Config, path: Path) -> int:
+    """How many labels from this sheet are already stored (0 = a new sheet)."""
+    con = db.connect(DB_PATH)
+    try:
+        return con.execute(
+            "select count(*) from bronze.raw_labels where config_name = ? and session_file = ?",
+            [cfg.name, path.name],
+        ).fetchone()[0]
+    finally:
+        con.close()
+
+
 def import_session(cfg: Config, path: Path) -> Imported:
     rows, errors = read_session(cfg, path)
     con = db.connect(DB_PATH)

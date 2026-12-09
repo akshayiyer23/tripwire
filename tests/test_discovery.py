@@ -149,3 +149,86 @@ def test_discovery_table_has_no_person_columns():
     assert not any(
         w in ddl for w in ("person", "first_name", "last_name", "email", "phone", "linkedin")
     )
+
+
+def test_domain_check_wants_the_brand_as_whole_words_and_real_estate_terms():
+    from tripwire.discovery import domain_guessable, names_brand
+
+    assert not names_brand(
+        "Target. Expect more. Pay less. Shop office supplies and homes.", "ta realty"
+    )
+    assert names_brand("TA Realty Advisors invests in real estate", "ta realty")
+    assert not names_brand("Crestron home automation", "crest")  # a substring is not the brand
+    assert sponsor_key("TA Realty Core Property Fund LP") == "ta realty"  # short brands keep a word
+    assert (
+        not domain_guessable("ta")
+        and not domain_guessable("cik:123")
+        and domain_guessable("heitman")
+    )
+
+
+def test_site_check_rejects_a_site_without_real_estate_investing_terms(tmp_path):
+    from tripwire import discovery as dv
+
+    class R:
+        ok, status = True, 200
+
+        def __init__(self, text):
+            self.text = text
+
+    class Http:
+        def __init__(self, html):
+            self.html = html
+
+        def get(self, url, **kw):
+            return R(self.html)
+
+    class Robots:
+        def allowed(self, url):
+            return True
+
+    shop = "<title>Crest Home</title><p>Crest sells homes decor and office chairs.</p>"
+    firm = "<title>Crest Partners</title><p>Crest Partners invests in multifamily real estate funds.</p>"
+    assert dv.site_says(Http(shop), Robots(), "crest.com", "crest") is None
+    assert dv.site_says(Http(firm), Robots(), "crestpartners.com", "crest")
+
+
+def test_site_check_needs_a_real_estate_term_and_a_us_domain():
+    from tripwire import discovery as dv
+
+    biotech = "Ginkgo builds cell programs. Investors: see our portfolio of partnerships."
+    assert dv._RE_SPECIFIC.search(biotech) is None  # investors + portfolio is not real estate
+    assert not dv._US_TLD.search("principal.com.hk") and dv._US_TLD.search("principal.com")
+
+
+def test_excluded_firms_are_dropped_by_name_or_ticker():
+    from tripwire import discovery as dv
+    from tripwire.config import Config, Exclusion, Seller
+
+    cfg = Config(
+        name="t",
+        seller=Seller(pitch="x"),
+        universe={"exclude": [Exclusion(ticker="ACMR"), Exclusion(name="Larkspur")]},
+    )
+    dv._TICKERS = {"0000000099": "ACMR"}
+    listed = group([v("Acme Realty Corp", cik="0000000099", source="edgar_8k")])[0]
+    fund = group([v("Larkspur Value-Add Fund II LP")])[0]
+    other = group([v("Somerset Value-Add Fund II LP")])[0]
+    assert dv.is_excluded_candidate(listed, cfg, None)  # by ticker
+    assert dv.is_excluded_candidate(fund, cfg, None)  # by name
+    assert not dv.is_excluded_candidate(other, cfg, None)
+    dv._TICKERS = None
+
+
+def test_known_firms_match_on_any_vehicle_cik_and_on_ticker_headlines():
+    known = Known(ciks={"0000000042"}, domains=set(), keys=set(), names=set(), tickers={"ACMR"})
+    own_form_d = group([v("Somerset Realty Trust, Inc.", cik="0000000042")])[0]  # its own Form D
+    headline = group([Vehicle("ACMR", "wire:x", "wire", "u", "2026-11-01")])[0]
+    assert known.matches(own_form_d) and known.matches(headline)
+
+
+def test_a_name_cut_off_inside_a_bracket_is_cleaned():
+    from tripwire.discovery import _display
+
+    assert _display("BDT & MSD PARTNERS (") == "BDT & MSD PARTNERS"
+    assert sponsor_key("BDT & MSD PARTNERS (QP II") == sponsor_key("BDT & MSD Partners")

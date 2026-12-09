@@ -29,6 +29,9 @@ class Company:
     business_focus: str | None = None  # e.g. 'residential_mortgage' (from the 10-K)
     fit_override: str | None = None  # 'poor' | 'good', from config fit.overrides
     is_pilot: bool = False
+    # (street, ZIP) of the firm's office, from SEC. A sponsor's funds file Form Ds from that address
+    # even when their names don't start with the firm's ("Bridge Debt Strategies Fund V").
+    street_zip: tuple[str, ...] | None = None  # (street, ZIP, suite)
 
     @property
     def key(self) -> str:

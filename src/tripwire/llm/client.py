@@ -42,7 +42,12 @@ class LLM:
         self.spend = spend
         self.cache_dir = cache_dir / "llm"
         self.offline = offline
-        self._client = anthropic.Anthropic(api_key=api_key.get_secret_value()) if api_key else None
+        # 60s per attempt (the SDK default is 10 minutes, which once held a discovery run for ~50)
+        self._client = (
+            anthropic.Anthropic(api_key=api_key.get_secret_value(), timeout=60.0, max_retries=2)
+            if api_key
+            else None
+        )
         self.cache_hits = 0
 
     def parse(
@@ -93,6 +98,9 @@ class LLM:
                     },
                 },
             )
+        except anthropic.APIError as exc:  # timeouts, overload, connection drops
+            self.spend.release_claude(est)
+            raise LLMError(f"Claude call failed ({type(exc).__name__}, bucket {bucket})") from exc
         except Exception:
             self.spend.release_claude(est)
             raise

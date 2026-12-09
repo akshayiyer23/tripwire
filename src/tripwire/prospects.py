@@ -91,6 +91,15 @@ class Account:
     brand: str = ""  # the name people use ("EastGroup Properties", "AMH"); see brand_name()
     alt_domains: tuple[str, ...] = ()
     is_discovered: bool = False  # added by `tripwire discover`: no Apollo unless config allows it
+    company_type: str | None = None
+    employees: int | None = None
+
+    @property
+    def has_ic(self) -> bool:
+        """An investment committee to write memos for: a REIT, an investment manager, a listed
+        firm or one with 50+ people. A small private sponsor has none."""
+        return (self.company_type in ("reit", "re_investment_manager") or bool(self.ticker)
+                or (self.employees or 0) >= 50)  # fmt: skip
 
     @property
     def display(self) -> str:
@@ -133,7 +142,7 @@ def load_accounts(cfg: Config, top_n: int) -> list[Account]:
     try:
         rows = con.execute(
             """select s.company_id, s.name, c.domain, c.ticker, c.cik, c.hq_state, s.tier,
-                      s.score, s.rank, s.fit_reason, c.is_discovered,
+                      s.score, s.rank, s.fit_reason, c.is_discovered, c.company_type, c.employees,
                       coalesce('cik:' || c.cik, 'domain:' || lower(c.domain),
                                'name:' || lower(trim(c.name))) as company_key
                from gold.account_scores s join silver.stg_companies c using (company_id)
@@ -144,7 +153,8 @@ def load_accounts(cfg: Config, top_n: int) -> list[Account]:
                order by s.rank limit ?""",
             [cfg.name, top_n],
         ).fetchall()
-        accounts = [Account(*r[:10], key=r[11], is_discovered=bool(r[10])) for r in rows]
+        accounts = [Account(*r[:10], key=r[13], is_discovered=bool(r[10]), company_type=r[11],
+                            employees=r[12]) for r in rows]  # fmt: skip
         over = db.overrides(con, cfg.name)
         apollo_org = {
             r["company_id"]: r["current_company"]
@@ -534,7 +544,7 @@ def build_leads(
         or next((s for s in pool if s.type == DEAL), None)
     )
     if deal:
-        key, pain = pick_pain(deal, rule)
+        key, pain = pick_pain(deal, rule, a.has_ic)
         leads.append(
             Lead("A", short_states(_sig_fact(display, deal)), deal.url, deal.date, key, pain)
         )
@@ -554,13 +564,13 @@ def build_leads(
 
     hire = best_hire(pool, rule)  # most senior relevant role, never an intern
     if hire:
-        key, pain = pick_pain(hire, rule)
+        key, pain = pick_pain(hire, rule, a.has_ic)
         leads.append(
             Lead("C", short_states(_sig_fact(display, hire)), hire.url, hire.date, key, pain)
         )
 
     if not leads and hook:  # e.g. only an older leader change: lead with it anyway
-        key, pain = pick_pain(hook, rule)
+        key, pain = pick_pain(hook, rule, a.has_ic)
         leads.append(
             Lead("B", short_states(_sig_fact(display, hook)), hook.url, hook.date, key, pain)
         )
@@ -646,7 +656,9 @@ def step_copy(
             st.skipped.append(f"{a.name}: no signal to lead with")
             continue
         # the brand is what drafts say; the SEC name stays in the source so either form checks
-        ctx = CopyContext(a.display, _source_text(a, leads, extra) + "\n" + a.name, ledger)
+        ctx = CopyContext(
+            a.display, _source_text(a, leads, extra) + "\n" + a.name, ledger, a.has_ic
+        )
         try:
             res = write_opener(llm, ctx, role, leads, extra)
             new_fact = pick_followup_fact(a, res.best.text, today, res.lead.signal_url)

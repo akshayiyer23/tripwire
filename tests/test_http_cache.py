@@ -25,7 +25,7 @@ def test_second_call_is_served_from_disk(tmp_path):
     assert http.network_calls["t"] == 1 and http.cache_hits["t"] == 1
 
 
-def test_404_is_cached_but_500_is_not(tmp_path):
+def test_404_is_cached_and_500_is_remembered_only_briefly(tmp_path):
     transport, calls = _counting_transport(status=404)
     http = HttpClient(tmp_path, "test-agent", transport=transport)
     http.get("https://example.com/missing", source="t")
@@ -36,7 +36,9 @@ def test_404_is_cached_but_500_is_not(tmp_path):
     http = HttpClient(tmp_path / "b", "test-agent", transport=transport, max_retries=0)
     http.get("https://example.com/boom", source="t")
     http.get("https://example.com/boom", source="t")
-    assert calls["n"] == 2
+    assert (
+        calls["n"] == 1
+    )  # a server error is remembered (for ERROR_TTL_HOURS; see test_http_timeout)
 
 
 def test_offline_mode_never_hits_network(tmp_path):

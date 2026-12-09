@@ -20,6 +20,7 @@ from tripwire.config import normalize_name
 from tripwire.http import HttpClient
 from tripwire.models import Company, Event
 from tripwire.sources.domains import GENERIC_WORDS
+from tripwire.vehicles import single_asset_reason
 
 EFTS = "https://efts.sec.gov/LATEST/search-index"
 WINDOW_DAYS = 90
@@ -214,6 +215,65 @@ def find_filings(
     return []
 
 
+_STREET_WORDS = {"n", "s", "e", "w", "north", "south", "east", "west", "ne", "nw", "se", "sw", "street",
+                 "st", "avenue", "ave", "road", "rd", "drive", "dr", "boulevard", "blvd", "lane", "ln",
+                 "way", "place", "pl", "court", "ct", "suite", "ste", "floor", "fl", "parkway", "pkwy",
+                 "circle", "cir", "plaza", "square", "sq", "highway", "hwy", "terrace"}  # fmt: skip
+
+
+def street_parts(street: str) -> tuple[str, str]:
+    """'111 East Sego Lily Drive' -> ('111', 'sego lily'): the building number and the street's
+    own name, so '111 E. Sego Lily Dr.' matches too."""
+    words = re.findall(r"[a-z0-9]+", (street or "").lower())
+    number = words[0] if words and words[0].isdigit() else ""
+    core = [w for w in words[1 if number else 0 :] if w not in _STREET_WORDS and not w.isdigit()]
+    return number, " ".join(core)
+
+
+def _street_zip(xml_text: str) -> tuple[str, str]:
+    root = ET.fromstring(xml_text)
+
+    def first(tag: str) -> str:
+        el = next((e for e in root.iter() if e.tag.split("}")[-1] == tag), None)
+        return (el.text or "").strip() if el is not None else ""
+
+    return first("street1"), first("zipCode")[:5], first("street2")
+
+
+def _suite(text: str) -> str:
+    """'SUITE 400' / 'Ste. 400' / '#400' -> '400'; '' when none is given."""
+    m = re.search(r"(?:suite|ste\.?|#|unit|floor|fl\.?)\s*([a-z0-9-]+)", text or "", re.I)
+    return m.group(1).lower() if m else ""
+
+
+def filings_at_address(
+    http: HttpClient, street_zip: tuple[str, str], today: date, days: int = WINDOW_DAYS
+) -> list[tuple[str, str, str, str, bool]]:
+    """Form Ds filed from the firm's own office (its funds), confirmed on each filing: the same
+    building number and street name, the same 5-digit ZIP, and the same suite when both give one
+    (another tenant of the building is another firm). Same shape as find_filings."""
+    street, zipc, suite = (*street_zip, "")[:3]
+    number, core = street_parts(street)
+    if not number or not core or not zipc:
+        return []
+    out = []
+    for hit in _search(http, core, today, days):
+        src = hit["_source"]
+        cik = (src.get("ciks") or [""])[0]
+        accession = hit["_id"].split(":")[0]
+        r = http.get(doc_url(cik, accession), source="edgar", ttl_hours=None)
+        if not r.ok:
+            continue
+        try:
+            s, z, s2 = _street_zip(r.text)
+        except ET.ParseError:
+            continue
+        same_suite = not (_suite(suite) and _suite(s2)) or _suite(suite) == _suite(s2)
+        if street_parts(s) == (number, core) and z == zipc[:5] and same_suite:
+            out.append((cik, accession, src.get("form", "D"), src.get("file_date", ""), False))
+    return out
+
+
 def _money(n: int | None) -> str:
     if n is None:
         return "undisclosed"
@@ -229,13 +289,22 @@ def company_events(
     http: HttpClient, c: Company, today: date, days: int = WINDOW_DAYS
 ) -> list[Event]:
     events = []
-    for cik, accession, form, filed, by_brand in find_filings(http, c.name, today, days):
+    filings = find_filings(http, c.name, today, days)
+    by_address: set[str] = set()
+    if c.street_zip:
+        have = {f[1] for f in filings}
+        extra = [f for f in filings_at_address(http, c.street_zip, today, days) if f[1] not in have]
+        by_address = {f[1] for f in extra}
+        filings += extra
+    for cik, accession, form, filed, by_brand in filings:
         r = http.get(doc_url(cik, accession), source="edgar", ttl_hours=None)
         if not r.ok:
             continue
         d = parse_form_d(r.text)
         single_word = len(normalize_name(c.name).split()) == 1
-        if (by_brand or single_word) and d["industry"] not in REAL_ESTATE_INDUSTRIES:
+        if (by_brand or single_word or accession in by_address) and d[
+            "industry"
+        ] not in REAL_ESTATE_INDUSTRIES:
             continue  # loose matches must at least be a fund / real-estate issuer
         if by_brand and d["fund_type"] in ("Venture Capital Fund", "Hedge Fund"):
             continue  # real-estate managers don't raise these; a brand collision ("Granite Creek")
@@ -245,7 +314,17 @@ def company_events(
             continue  # series-LLC SPVs on crowdfunding platforms, not the firm's own funds
         amendment = form.upper().endswith("/A")
         label, headline = "fund_raise", ""
-        if not amendment and not d["sold"]:
+        single = single_asset_reason(d["entity"])
+        if single:  # one property: a deal, never "a new fund" (counts half; see event_weight)
+            if d["sold"]:
+                headline = (
+                    f"{d['entity']} has raised {_money(d['sold'])} for a single-property offering"
+                )
+            else:
+                headline = (
+                    f"{d['entity']} opened a single-property offering ({_target(d['offering'])})"
+                )
+        elif not amendment and not d["sold"]:
             headline = f"{d['entity']} launched a new fund ({_target(d['offering'])})"
         elif not amendment:
             headline = (
@@ -269,7 +348,11 @@ def company_events(
             Event(
                 company_key=c.key,
                 source="form_d",
-                item_kind="form_d_amendment" if amendment else "form_d",
+                item_kind="form_d_single_asset"
+                if single
+                else "form_d_amendment"
+                if amendment
+                else "form_d",
                 headline=headline,
                 source_url=doc_url(cik, accession, rendered=True),
                 event_date=filed,

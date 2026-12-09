@@ -263,7 +263,10 @@ def rule_for_title(title: str, rules: list[Rule]) -> tuple[int, Rule, int] | Non
 # -- hook and pain per buyer -----------------------------------------------------------------
 
 PAINS = {
-    "deal_fund": "more deals to screen and underwrite and more IC memos, with the same team",
+    "deal_fund": "more deals to screen and underwrite, with the same team",
+    # a small private sponsor has no investment committee: its pain is a lean team, not IC memos
+    "deal_fund_sponsor": "more properties to underwrite and more investor updates to write, with a "
+    "small team (no investment committee: never mention IC memos or a committee)",
     "new_leader": "the first 90 days in the seat, reviewing the reporting and tools they inherited",
     "leader_change": "a new leader above or beside the reader setting priorities, and what that "
     "changes in the reports and numbers the reader's own team is asked for (the reader is NOT "
@@ -332,7 +335,7 @@ def pick_hook(
     return hire or (rest[0] if rest else None)
 
 
-def pick_pain(hook: Sig, rule: str) -> tuple[str, str]:
+def pick_pain(hook: Sig, rule: str, has_ic: bool = True) -> tuple[str, str]:
     """(pain key, pain text) for this hook and this buyer's job. A leader change read by
     someone else (a CFO reading about a new CEO) is about their own team, not the new seat."""
     if hook.kind == "new_leader":
@@ -348,7 +351,7 @@ def pick_pain(hook: Sig, rule: str) -> tuple[str, str]:
             "analyst_hiring",
             "new_leader:Chief Investment Officer",
         ):
-            key = "deal_fund"
+            key = "deal_fund" if has_ic else "deal_fund_sponsor"
         elif rule == "ops_data_hiring":
             key = "ops_data_hiring"
         else:  # a CFO / COO: the deal shows up as reporting work

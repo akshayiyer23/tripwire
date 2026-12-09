@@ -24,7 +24,7 @@ from tripwire.robots import Robots
 from tripwire.settings import CACHE_DIR, DB_PATH, get_settings
 from tripwire.sources.careers import CareersFinder
 from tripwire.sources.domains import resolve_domains
-from tripwire.sources.edgar_10k import fetch_10k_facts
+from tripwire.sources.edgar_10k import fetch_10k_facts, is_commercial_lender, lending_counts
 from tripwire.sources.edgar_universe import UniverseResult, build_universe
 from tripwire.sources.job_boards import BoardReader
 from tripwire.spend import SpendGuard
@@ -99,7 +99,13 @@ def step_universe(ctx: RunContext) -> UniverseResult:
             (c.domain or "").lower() for c in u.companies
         }
         names = {normalize_name(c.name) for c in u.companies}
-        new = [c for c in accepted_companies(ctx.config)
+        from tripwire.sources.edgar_universe import fetch_tickers
+
+        tickers = {cik: v["ticker"] for cik, v in fetch_tickers(ctx.http).items()}
+        found = accepted_companies(ctx.config)
+        for c in found:  # a ticker lets the exclude list match a listed firm
+            c.ticker = c.ticker or tickers.get(c.cik or "")
+        new = [c for c in found
                if not ((c.cik and c.cik in have) or (c.domain and c.domain.lower() in have)
                        or normalize_name(c.name) in names)
                and not is_excluded(c, ctx.config.universe.exclude)]  # fmt: skip
@@ -139,7 +145,12 @@ def step_enrich(ctx: RunContext, companies: list[Company]) -> dict[str, int]:
             c.manager_name, c.manager_evidence = f.manager_name, f.filing_url
         if c.employees is None and f.employees is not None:
             c.employees, c.employees_source = f.employees, f.filing_url
-        c.business_focus = f.business_focus
+        lender = bool(f.filing_url) and is_commercial_lender(
+            f.commercial_hits,
+            f.cre_hits,
+            lambda u=f.filing_url: lending_counts(ctx.http, u, CACHE_DIR),
+        )
+        c.business_focus = f.business_focus or ("commercial_mortgage" if lender else None)
     for c in companies:
         c.fit_override = resolve_override(c, ctx.config.fit.overrides)
     return {
@@ -224,6 +235,8 @@ def event_weight(e, today: date) -> tuple[str, float]:
     """(label, weight factor) under the same rules as the Clay import:
     a sale of $100M+ is capital to redeploy at half weight; a leader change that takes effect
     more than 30 days out counts half."""
+    if e.item_kind == "form_d_single_asset":
+        return e.label, 0.5  # one property's raise: a deal, not a fund
     if e.label == "disposition":
         if largest_amount(e.summary, e.headline) >= REDEPLOY_MIN_USD:
             return "capital_redeploy", 0.5
