@@ -294,11 +294,12 @@ def store_changes(d: Digest) -> int:
         con.execute(SNAPSHOT_DDL)
         con.execute("delete from bronze.raw_daily_changes where config_name = ? and snapshot_date = ?",
                     [d.config, d.day])  # fmt: skip
-        con.executemany(
-            "insert into bronze.raw_daily_changes (config_name, snapshot_date, company_id, name, "
-            "change_type, detail) values (?, ?, ?, ?, ?, ?)",
-            rows,
-        )
+        if rows:  # a quiet day has no changes (executemany refuses an empty list)
+            con.executemany(
+                "insert into bronze.raw_daily_changes (config_name, snapshot_date, company_id, name, "
+                "change_type, detail) values (?, ?, ?, ?, ?, ?)",
+                rows,
+            )
     finally:
         con.close()
     return len(rows)

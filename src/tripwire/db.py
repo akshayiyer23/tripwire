@@ -198,6 +198,41 @@ create table if not exists bronze.raw_discovered (
     seen_at        timestamp default current_timestamp
 );
 
+-- Each `tripwire backtest`: one row per horizon (the site's headline numbers).
+create table if not exists bronze.raw_backtest_results (
+    config_name   varchar not null,
+    horizon_days  integer not null,
+    as_of         date,
+    eligible      integer,
+    top_n         integer,
+    model_hits    integer,
+    model_n       integer,
+    hiring_hits   integer,
+    hiring_n      integer,
+    base_rate     double,
+    random_p5     double,
+    random_p95    double,
+    computed_at   timestamp default current_timestamp
+);
+
+-- Each `tripwire discover`: the funnel counts (the site's /how page).
+create table if not exists bronze.raw_discovery_runs (
+    run_id        varchar not null,
+    config_name   varchar not null,
+    run_on        date,
+    days          integer,
+    candidates    integer,
+    by_source     varchar,             -- JSON: {"form_d": 906, ...}
+    known         integer,
+    excluded      integer,
+    after_dedupe  integer,
+    accepted      integer,
+    review        integer,
+    rejected      integer,
+    deferred      integer,
+    recorded_at   timestamp default current_timestamp
+);
+
 -- Stage 9 eval labels from the label session: your grade of the account and its opener, and
 -- whether the account is used to tune (tune) or only to measure (holdout).
 create table if not exists bronze.raw_labels (

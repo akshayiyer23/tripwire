@@ -44,9 +44,15 @@ def run_cmd(
     pilot: bool = PilotOpt,
     dry_run: bool = DryOpt,
     offline: bool = OfflineOpt,
+    claude_cap: float = typer.Option(None, help="Claude $ cap for this run (CI uses 0.10)"),
 ) -> None:
     """Full pipeline: sources -> bronze -> dbt (silver/gold) -> outputs."""
     cfg = load_config(config)
+    if claude_cap is not None:  # every sub-cap shrinks with it; Apollo is never used by a run
+        cfg.caps.claude_usd = claude_cap
+        for f in ("careers_haiku_usd", "events_haiku_usd", "research_haiku_usd", "copy_haiku_usd",
+                  "discovery_haiku_usd"):  # fmt: skip
+            setattr(cfg.caps, f, min(getattr(cfg.caps, f), claude_cap))
     ctx = RunContext(cfg, pilot=pilot, dry_run=dry_run, offline=offline)
     result = run(ctx)
     _print_stats(result.stats, [c.name for c in result.excluded])
@@ -366,6 +372,7 @@ def discover(
     wires = dv.wire_vehicles(ctx.http, ctx.llm, cfg, today, days)
     f = dv.discover(cfg, ctx.http, ctx.llm, today, days, wires)
     dv.save(cfg, ctx.run_id, f)
+    dv.save_funnel(cfg, ctx.run_id, f, today, days)
     console.print(f"Candidates: {f.candidates} ({dict(f.by_source)})")
     console.print(f"After dedupe: {f.after_dedupe} new firms ({f.known} sponsors already known, "
                   f"{f.excluded} on the exclude list)")  # fmt: skip
@@ -442,6 +449,66 @@ def discover_reset(config: str = ConfigOpt) -> None:
         + ", ".join(f"{t} {n}" for t, n in gone.items())
         + ". Now run tripwire discover."
     )
+
+
+@app.command()
+def publish(
+    config: str = ConfigOpt,
+    private: bool = typer.Option(
+        False, "--private", help="The room's tables (titles, drafts, review queue)"
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Write the payload to data/exports/publish_preview/"
+    ),
+) -> None:
+    """Publish the scored output to Supabase for the site (public: companies and signals only)."""
+    from tripwire import publish as pb
+
+    cfg = load_config(config)
+    p = pb.build_private(cfg) if private else pb.build_public(cfg)
+    if not private:
+        # the config's name and the draft openers must never reach a public table (buyer titles
+        # are generic, "Chief Financial Officer", so they're checked as columns, not as strings)
+        drafts = pb.build_private(cfg).tables["room_accounts"]
+        pb.check_public(p.tables, [cfg.name] + [d["opener"] for d in drafts if d["opener"]])
+    counts = ", ".join(f"{t} {n}" for t, n in p.counts().items())
+    if dry_run:
+        console.print(
+            f"Dry run ({'private' if private else 'public'}): {counts} -> {pb.preview(p, private)}"
+        )
+        return
+    pb.push(p, private)
+    console.print(f"Published ({'private' if private else 'public'}): {counts}")
+
+
+@app.command(name="snapshot:push")
+def snapshot_push() -> None:
+    """Upload the database + small caches to the private Supabase bucket (CI and the worker start from it)."""
+    from tripwire import snapshot
+
+    console.print(f"Snapshot uploaded ({snapshot.push() / 1e6:.1f} MB).")
+
+
+@app.command(name="snapshot:pull")
+def snapshot_pull() -> None:
+    """Download and unpack the latest snapshot (replaces data/tripwire.duckdb)."""
+    from tripwire import snapshot
+
+    console.print(f"Snapshot restored ({snapshot.pull() / 1e6:.1f} MB).")
+
+
+@app.command()
+def changes(config: str = ConfigOpt) -> None:
+    """Today's snapshot and the changes since yesterday (no delivery). The daily CI run uses it."""
+    from datetime import date
+
+    from tripwire.delivery import payload
+
+    cfg = load_config(config)
+    today = date.today()
+    payload.take_snapshot(cfg, today)
+    n = payload.store_changes(payload.build(cfg, today))
+    console.print(f"{n} changes since yesterday stored.")
 
 
 @app.command(name="eval")
@@ -734,10 +801,12 @@ def backfill(
 @app.command()
 def backtest(config: str = ConfigOpt) -> None:
     """Point-in-time backtest at 90 and 180 days ago vs a random 25 and a hiring-only ranking."""
-    from tripwire.backtest import OUTCOME_DAYS, run
+    from tripwire.backtest import OUTCOME_DAYS, run, save
 
     cfg = load_config(config)
-    for r in run(cfg):
+    results = run(cfg)
+    save(cfg, results)  # the site reads these
+    for r in results:
         console.print(
             f"\n[bold]As of {r.as_of} ({r.horizon} days ago)[/bold]: {r.eligible} firms pass fit, "
             f"{r.with_signals} had a signal then ({r.events_known} events, {r.hiring_known} jobs known)."

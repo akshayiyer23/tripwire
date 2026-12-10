@@ -46,3 +46,8 @@ dashboard/out/
 
 # --- os ---
 .DS_Store
+
+# Stage 10: the packed database snapshot and the publish preview (private data)
+data/snapshot.tar.gz
+data/*.tar.gz
+dbt/.user.yml

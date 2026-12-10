@@ -108,10 +108,8 @@ Goal: the most detailed, complete signals possible, delivered every morning.
 - GitHub Actions: CI on every push, daily cron with the example config, and a run-health check
   that fails loudly when a source's success rate drops.
 
-### Stage 10: Dashboard, docs, polish
-- Next.js dashboard on Vercel (example config): KPI cards, tier chart, accounts table, account
-  detail with signal timeline and score breakdown, signal taxonomy, run health.
-- `docs/architecture.md`: problem, sources, pipeline diagram, ERD, scoring math, design
-  decisions, cost table, compliance (robots, rate limits, privacy). dbt docs lineage screenshot.
-- README as a landing page with real numbers only. Final pass: dead code, naming, and every
-  README command works from a fresh clone.
+### Stage 10: tripwire as a live product (plan awaiting approval)
+- Full plan, file tree, keys per step and cost estimate: `docs/stage10-plan.md`.
+- Build order: (1) Supabase + publish + first push + CI publish, (2) landing, dashboard, firm,
+  how, health on Vercel, (3) agent over stored data, (4) private room, (5) Railway live lookup
+  last. If live lookup gets stuck, ship 1-4 and say so.

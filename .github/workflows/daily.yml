@@ -1,7 +1,12 @@
 name: daily
 
-# Weekday mornings: the full pipeline and the morning delivery for the PUBLIC example config.
-# The private pitch config never runs here; it runs on your own machine (scripts/daily_local.sh).
+# Weekday mornings: refresh the signals and publish the site's data.
+#
+# It starts from the snapshot in the private Supabase bucket (the last local full run, with its
+# Clay / PredictLeads hiring imports), refreshes SEC filings and job boards on top (Claude capped
+# at $0.10 a run, never Apollo), stores today's changes, publishes the public tables and uploads
+# the new snapshot. The config is read from secrets and written to gitignored paths; GitHub masks
+# secret values in the logs, so its name never shows there either.
 on:
   schedule:
     # GitHub cron is UTC. 12:00 UTC = 7:00 ET in winter (EST) and 8:00 ET in summer (EDT).
@@ -12,36 +17,62 @@ concurrency:
   group: daily
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   daily:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SEC_USER_AGENT_EMAIL: ${{ secrets.SEC_USER_AGENT_EMAIL }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TRIPWIRE_PRIVATE_CONFIG: ${{ secrets.TRIPWIRE_PRIVATE_CONFIG }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --python 3.11
-      # Yesterday's database (for "changes since yesterday") and the HTTP cache (so a rerun is
-      # nearly free). Each run saves a new cache entry; the newest one is restored.
+
+      # Big HTTP caches (SEC documents, careers pages) are kept between runs here; the small
+      # ones (Claude answers, 10-K facts) come with the snapshot.
       - uses: actions/cache@v4
         with:
           path: |
-            data/cache
-            data/tripwire.duckdb
-          key: tripwire-example-${{ github.run_id }}
-          restore-keys: tripwire-example-
-      - name: Pipeline (sources -> bronze -> dbt)
-        run: uv run tripwire run --config example
-      - name: Morning delivery (Slack only if the SLACK_WEBHOOK_URL secret is set)
+            data/cache/edgar
+            data/cache/pages
+            data/cache/job_boards
+            data/cache/news
+          key: tripwire-http-${{ github.run_id }}
+          restore-keys: tripwire-http-
+
+      - name: Private config from secrets (written to gitignored paths)
+        env:
+          CONFIG_B64: ${{ secrets.TRIPWIRE_CONFIG_B64 }}
+          SEED_B64: ${{ secrets.TRIPWIRE_SEED_B64 }}
         run: |
-          flags=""
-          if [ -n "$SLACK_WEBHOOK_URL" ]; then flags="--send-slack"; fi
-          uv run tripwire daily --config example $flags
+          umask 077
+          echo "$CONFIG_B64" | base64 -d > "config/${TRIPWIRE_PRIVATE_CONFIG}.yaml"
+          echo "$SEED_B64" | base64 -d > "data/seeds/companies_${TRIPWIRE_PRIVATE_CONFIG}.csv"
+
+      - name: Restore the last snapshot
+        run: uv run tripwire snapshot:pull
+
+      - name: Refresh SEC filings and job boards (Claude cap $0.10)
+        run: uv run tripwire run --config "$TRIPWIRE_PRIVATE_CONFIG" --claude-cap 0.10
+
+      - name: Changes since yesterday
+        run: uv run tripwire changes --config "$TRIPWIRE_PRIVATE_CONFIG"
+
+      - name: Publish the site's data (companies and signals only)
+        run: uv run tripwire publish --config "$TRIPWIRE_PRIVATE_CONFIG"
+
+      - name: Save the new snapshot
+        run: uv run tripwire snapshot:push
+
       # Fails the job (red X, and GitHub's failure email) if a job board or event source read
       # fewer firms or events than its recent runs. Runs even if an earlier step failed.
       - name: Run health check
         if: always()
-        run: uv run tripwire health --config example
+        run: uv run tripwire health --config "$TRIPWIRE_PRIVATE_CONFIG"

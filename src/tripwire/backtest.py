@@ -89,8 +89,12 @@ def run(cfg: Config, horizons=(90, 180), today: date | None = None, seed: int = 
                 ).fetchall()
             }
             rows = con.execute(
-                f"""select company_id, score, coalesce(hiring_points, 0), n_signal_types
-                    from {schema}.account_scores where config_name = ? and fit_gate""",
+                # discovered firms are left out: they're in the universe *because* they filed
+                # recently, the very outcome measured, which would inflate the random base rate
+                f"""select s.company_id, s.score, coalesce(s.hiring_points, 0), s.n_signal_types
+                    from {schema}.account_scores s
+                    join silver.stg_companies c using (config_name, company_id)
+                    where s.config_name = ? and s.fit_gate and not c.is_discovered""",
                 [cfg.name],
             ).fetchall()
             events_known = con.execute(
@@ -123,3 +127,17 @@ def run(cfg: Config, horizons=(90, 180), today: date | None = None, seed: int = 
             )
         )  # fmt: skip
     return out
+
+
+def save(cfg: Config, results: list[Result]) -> None:
+    """Store the latest results (one row per horizon) for `tripwire publish`."""
+    rows = [(cfg.name, r.horizon, r.as_of, r.eligible, r.model.n, r.model.hits, r.model.n, r.hiring_only.hits,
+             r.hiring_only.n, r.base_rate, r.random_p5, r.random_p95) for r in results]  # fmt: skip
+    con = db.connect(DB_PATH)
+    try:
+        con.execute("delete from bronze.raw_backtest_results where config_name = ?", [cfg.name])
+        db.insert(con, "bronze.raw_backtest_results",
+                  ("config_name", "horizon_days", "as_of", "eligible", "top_n", "model_hits", "model_n",
+                   "hiring_hits", "hiring_n", "base_rate", "random_p5", "random_p95"), rows)  # fmt: skip
+    finally:
+        con.close()

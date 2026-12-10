@@ -7,9 +7,10 @@ _Work in progress. The full README lands in Stage 10._
 ## How well does it work?
 
 **Backtest (the headline).** In a point-in-time backtest over the past year, firms tripwire ranked
-in its top 25 were about 2x as likely as a random 25 to file a new deal, fund or leadership change
-with the SEC in the next 90 days (44-48% vs 21-22%). With 25 firms per test, the true lift could be
-anywhere from 1.2x to 3.2x.
+in its top 25 were more than twice as likely as a random 25 to file a new deal, fund or leadership
+change with the SEC in the next 90 days: 2.24x as of 90 days ago (95% interval 1.36x-3.21x) and
+2.53x as of 180 days ago (1.63x-3.40x). Firms the discovery step found are left out of the backtest,
+since they're in the list because they filed recently. With 25 firms per test, the intervals are wide.
 
 **Hand labels (40 so far).** A person graded 40 accounts (great / okay / poor, and would they
 contact it): the first 30 came mostly from the model's own top 20, and 10 more were drawn at random

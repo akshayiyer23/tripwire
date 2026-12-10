@@ -9,7 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     smtp_app_password: SecretStr | None = None
     smtp_host: str = "smtp.gmail.com"
     digest_email_to: str | None = None
+    # Stage 10: the site's database. The service role key writes (publish, snapshots); it never
+    # goes in the browser. The browser's publishable key (sb_publishable_...) is only in Vercel.
+    supabase_url: str | None = None
+    # the new "secret key" (sb_secret_...); SUPABASE_SECRET_KEY is accepted as well. A legacy
+    # service_role JWT still works until Supabase retires those keys.
+    supabase_service_role_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"),
+    )
 
     def sec_user_agent(self) -> str:
         """SEC fair-access policy: identify yourself with a real contact email."""

@@ -309,7 +309,7 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - "W. P. Carey" was split into 4 sentences (initials), and "JBG" was too short to count as the firm's name.
 
 ### 57. New leaders are the buyer, named by the announcement
-- UDR's new CIO wasn't in Apollo yet, so the buyer fell back to the CFO. When a firm has a new CFO / COO / CIO, the buyer is now that person, read from the announcement already in our data (buyer_source=announcement, 0 credits); Apollo only fills any remaining slot, and the CFO / COO fallback stays off once a rule buyer exists. The name is also looked for on the source page: Business Wire refused (403) and the SEC link Clay gave for Alexandria is a 404, so both are flagged "check the link" in the private export.
+- One firm's new CIO wasn't in Apollo yet, so the buyer fell back to the CFO. When a firm has a new CFO / COO / CIO, the buyer is now that person, read from the announcement already in our data (buyer_source=announcement, 0 credits); Apollo only fills any remaining slot, and the CFO / COO fallback stays off once a rule buyer exists. The name is also looked for on the source page: Business Wire refused (403) and one SEC link Clay gave was a 404, so both are flagged "check the link" in the private export.
 
 ### 58. Plain words
 - A judge criterion "sounds like a real person talking" (must be 4+), with examples per score. The first pass scored almost everything 3, including fine lines; anchoring each score with an example fixed that. The writer is told to retell the fact the way you'd say it ("mostly in Florida", not "predominantly located across"). 26 drafts scored: 18 openers and 5 follow-ups re-drafted, 3 kept. A re-drafted follow-up must keep the question that fits the reader's job (a first version asked a COO about underwriting).
@@ -346,10 +346,10 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - Kimco's top role, "Senior Associate, National Tenant Portfolio", counted at full weight because of the word "portfolio". Now "portfolio" counts only as portfolio management / manager / analyst, and tenant, leasing and property-portfolio titles are leasing / property roles that never score. Kimco: 71.1 (A) -> 57.8 (B).
 
 ### 67. Buyers by the firm's strongest signal, and an estimate that ran short
-- Data / tech hiring now looks for a Chief Data Officer, CTO or Head of Data before a COO; asset-management hiring adds EVP Asset Management. That found rule buyers at Welltower (two asset-management VPs) and Kimco (its CTO) instead of CFOs, but the 2-slot firms then used both slots, so the 8 credits ran out before Arbor, Vornado and Kilroy. The estimate had assumed 1 fallback buyer each. One credit went to a match that returned no person; Apollo doesn't charge for those, but our counter books every paid call.
+- Data / tech hiring now looks for a Chief Data Officer, CTO or Head of Data before a COO; asset-management hiring adds EVP Asset Management. That found rule buyers at two firms (asset-management VPs at one, the CTO at the other) instead of CFOs, but the 2-slot firms then used both slots, so the 8 credits ran out before the last three firms. The estimate had assumed 1 fallback buyer each. One credit went to a match that returned no person; Apollo doesn't charge for those, but our counter books every paid call.
 
 ### 68. A sale is capital to redeploy, not a deal to underwrite
-- Welltower's openers led with its $157M sale and said it "adds properties for your analysts to vet". Sales and refinancings are now recognized as such: a purchase always leads ahead of a sale, and a sale's pain is "money from the sale that has to be put back to work". Four new template lines for it.
+- One firm's openers led with a sale and described it as more properties to vet. Sales and refinancings are now recognized as such: a purchase always leads ahead of a sale, and a sale's pain is "money from the sale that has to be put back to work". Four new template lines for it.
 
 ## Stage 6: scoring v2
 
@@ -368,7 +368,7 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 
 ### 71. A year of SEC history, and a backtest that can be measured
 - `tripwire backfill` collects 8-K and Form D events for the last 365 days for the firms that pass fit, in batches; backfill runs add to silver instead of replacing the daily run. Two batches: 411 events, 178 signals, $0.037 (most labels were already cached).
-- Backtest outcome = a new deal / fund / leader event filed with the SEC in the next 90 days (SEC only, so it means the same at every horizon). 90 days ago: top 25 hit 48% (95% CI 30-67%) vs 21% for a random 25, lift 2.3x (1.5x-3.2x). 180 days ago: 44% (27-63%) vs 22%, lift 2.0x (1.2x-2.9x). Hiring-only is not measurable (no job history that far back).
+- Backtest outcome = a new deal / fund / leader event filed with the SEC in the next 90 days (SEC only, so it means the same at every horizon). 90 days ago: top 25 hit 48% (95% CI 30-67%) vs 21% for a random 25, lift 2.3x (1.5x-3.2x). 180 days ago: 44% (27-63%) vs 22%, lift 2.0x (1.2x-2.9x). (Superseded: see #90 for the corrected backtest.) Hiring-only is not measurable (no job history that far back).
 - Caveat: the inputs are mostly SEC events too, and firms that file tend to keep filing; part of the lift is that persistence.
 
 ### 72. US-only patterns, the non-US watchlist
@@ -376,7 +376,7 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - Firms whose only signals are non-US move from the top 25 to a "non-US watchlist" section in the export and digest; the next US firm takes the slot.
 
 ### 73. Buyer slots and the follow-up picker
-- With `--firms`, the second-buyer rule used the position in the filtered list: Arbor (#16) got two buyers and Kilroy none. Slots now follow the full ranking.
+- With `--firms`, the second-buyer rule used the position in the filtered list: one firm got two buyers and another none. Slots now follow the full ranking.
 - The follow-up picker compared a fact's details with the opener by substring, so "I" (from "Analyst I") matched any "i": every fact looked used. Whole words now. Also: cleaner PredictLeads locations, "an" before a vowel, no repeated city, "points to / hints / indicates" banned in follow-ups, long template leads cut at "including".
 
 ## Stage 7: activation and morning delivery
@@ -386,7 +386,7 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - GitHub Actions `daily.yml` runs the example config on weekdays at 12:00 UTC; the private config runs only on your machine via `scripts/daily_local.sh`.
 
 ### 75. Interns, seniority and US-only lines
-- Interns and internship programs count a quarter of a role and never lead an opener; openers lead with the most senior relevant role (AMH: the Senior Data Engineer, not the intern).
+- Interns and internship programs count a quarter of a role and never lead an opener; openers lead with the most senior relevant role (a senior data engineer, not the intern).
 - AMH's Senior Data Engineer was "unknown" location ("6 Locations"), so a US analyst outranked it under US-first. The Workday link names the place (`/job/Las-Vegas-NV/`), so the link is now the last geography source; "6 Locations" reads "across 6 locations".
 - Why-now lines for a firm with any US signal use only US signals (Starwood's Europe-based leader is out of its line; the card still lists it, marked non-US, because it scores). Cards show the amount that happened ($168M raised), not the running total.
 
@@ -412,8 +412,8 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - "¬£" and "¬†" were UTF-8 read as Mac Roman: our CSVs had no byte-order mark, so Excel on a Mac guessed the encoding. People-facing CSVs now carry one, every CSV reader accepts one (the Instantly file briefly came out empty when a reader didn't), inserts turn non-breaking and thin spaces into plain spaces, imports repair mojibake, and a test fails if any output contains "¬". `tripwire db:clean-text` fixed 274 stored values.
 - Why-now used raw all-caps press titles ("BRIXMOR PROPERTY GROUP & EVERVIEW PARTNERS"): a deal headline that is all caps, or has no number when its checked summary does, is replaced by the summary (7 headlines).
 - Openers stated the buyer's pain as fact ("is slowing your ops crew, so is it..."). Sentence 2 must now start as a question (Is / How / What ...), can't tack one on (", and is that..."), and a yes/no question naming a strain ("already stretched") must offer the other answer. Template questions doubled (to 6-12 per pain) so ten ops/data buyers don't run out and repeat. Follow-ups state the fact with no ", which ..." commentary.
-- Buyer fit: when a firm's lead deal is $1B+ or a joint venture, the buyer rule is CIO, then CFO, then Head of Investments, and business-unit titles ("VP - Retail Asset Management") are dropped. Size uses the amount that happened, not a fund's running total. Vornado's buyer is now its CFO (1 Apollo credit). A new leader read by someone else (a CFO reading about a new CEO) gets a "leader change" pain about their own team, never "the role you took over".
-- Grammar: "Kennedy Wilson affiliate acquired" gets its "A" back, in facts and as a check. The sentence splitter no longer splits after "L.P.".
+- Buyer fit: when a firm's lead deal is $1B+ or a joint venture, the buyer rule is CIO, then CFO, then Head of Investments, and business-unit titles ("VP - Retail Asset Management") are dropped. Size uses the amount that happened, not a fund's running total. A new leader read by someone else (a CFO reading about a new CEO) gets a "leader change" pain about their own team, never "the role you took over".
+- Grammar: "<Firm> affiliate acquired" gets its "A" back, in facts and as a check. The sentence splitter no longer splits after "L.P.".
 - Form D: one raise filed as main fund + feeder (+ offshore/parallel) now counts once: same firm, same fund name without the vehicle words, within 30 days (Heitman). Berkadia's HQ (NY) comes from a new `hq_state` override with its source (Clay).
 - The follow-up picker missed new facts: the brand ("AMH") wasn't stripped as the firm's own name, and "$92.7M" didn't match "92.7". It now matches word by word.
 
@@ -422,7 +422,7 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 ### 80. Eval on 30 labels, run health, CI
 - `tripwire eval`: precision@5 / @25 (accept = positive) for the model vs a hiring-only ranking (fit gate x (fit + hiring points), same US-first rule), on the 10-firm holdout and on all 30, plus "as labeled" ranks.
 - Honest result: precision can't separate the two. 25 of 30 labeled firms were accepted and both rankings put nearly every labeled firm in their top 25, so both score 100%. A pairwise measure uses every label: for each two firms graded differently, is the better one ranked first? Holdout: model 66% (95% CI 47-80%), hiring-only 48% (31-66%). All 30: 82% vs 76%. Leaning the model's way, not proven with 10 holdout firms. The sheet was drawn mostly from the model's own top 20, which favors the model's labeled coverage.
-- Leakage note: Franklin BSP's reappointment fix came from a holdout label. It doesn't change any precision number above (it was already ranked outside the top 25).
+- Leakage note: the reappointment fix came from a holdout label. It doesn't change any precision number above (it was already ranked outside the top 25).
 - `tripwire tune` on the 20 tune labels recommends raising hiring, deal and acceleration weights. Not applied: every signal type looks "accepted more" mainly because 3 of the 4 dismissed tune firms have no signal at all.
 - `tripwire health`: per job-board source, the share of last run's firms still read (fail under 80% with 3+ firms); per event source, this run vs the median of the last 5 (fail at zero when the median is 3+). Exit 1 fails the daily GitHub job.
 - dbt: every model has tests (account_timing added: not null, accepted values, one row per type, points within the type's weight). 98 nodes pass on an empty database, as CI runs them. pytest: 235.
@@ -477,3 +477,12 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - First rerun: the non-US fix only covered the classifier. The rule step still judged the vehicle's address, so Barings (Charlotte), PGIM (Newark) and Lone Star (Dallas) stayed rejected for their Luxembourg and Cayman vehicles. The rule now reads the sponsor's HQ from the related persons' addresses on the Form D (state codes only, never names): mostly US means a US sponsor. Puerto Rico and other US territories count as US. A sponsor whose every fund is a lending, debt, credit or mortgage fund is rejected as lender-only (an "RMWC Real Estate Lending Fund" sponsor had been accepted).
 - Second rerun: Barings, PGIM and Lone Star were still rejected, because their Luxembourg vehicles list only Luxembourg directors as related persons (normal for any manager's offshore fund). A filing that shows only offshore vehicles can't show where the sponsor sits, so those now go to the review queue with that reason instead of being rejected. Review firms aren't scored.
 - My own rerun procedure was wrong: I cleared discovery's bronze rows but didn't rebuild dbt, so silver still listed the last run's discovered firms and each rerun skipped them as already known (Fidelity, J.P. Morgan and Cottonwood vanished; the accepted set shifted between reruns). `tripwire discover:reset` now clears discovery's rows and rebuilds dbt in one step.
+
+
+## Stage 10: tripwire as a live product
+
+### 90. Publish, snapshots, and a corrected backtest
+- `tripwire publish` writes the site's tables to Supabase (companies and signals only; it refuses a payload with a people, buyer, draft or label column, or the private config's name or a draft opener anywhere in it); `--private` writes the room's tables. `snapshot:push` / `snapshot:pull` keep the database and the small caches in a private bucket, so the weekday CI run starts from the last local full run (with its hiring imports) and refreshes SEC filings and job boards on top, Claude capped at $0.10.
+- Supabase's new keys (sb_secret_, sb_publishable_) are not JWTs: they go in the `apikey` header only.
+- Backtest leakage: discovered firms were in the backtest universe, and they're in the universe *because* they filed recently, the very outcome measured, so the random base rate went up (lift fell to 1.41x). They're now left out. Corrected: 90 days ago the top 25 hit 44% vs about 20% for a random 25, lift 2.24x (95% interval 1.36x-3.21x); 180 days ago 52%, lift 2.53x (1.63x-3.40x).
+- A failed careers-page read (a timeout, a cap hit in a lean CI run) no longer replaces a good read from the last 14 days.

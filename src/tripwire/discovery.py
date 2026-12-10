@@ -908,3 +908,17 @@ def reset(cfg: Config) -> dict[str, int]:
                 for t, w in where.items()}  # fmt: skip
     finally:
         con.close()
+
+
+def save_funnel(cfg: Config, run_id: str, f: Funnel, today: date, days: int) -> None:
+    import json
+
+    con = db.connect(DB_PATH)
+    try:
+        db.insert(con, "bronze.raw_discovery_runs",
+                  ("run_id", "config_name", "run_on", "days", "candidates", "by_source", "known", "excluded",
+                   "after_dedupe", "accepted", "review", "rejected", "deferred"),
+                  [(run_id, cfg.name, today, days, f.candidates, json.dumps(dict(f.by_source)), f.known,
+                    f.excluded, f.after_dedupe, f.accepted, f.review, f.rejected, f.deferred)])  # fmt: skip
+    finally:
+        con.close()
