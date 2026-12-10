@@ -87,12 +87,40 @@ export function SourceLink({ url, children }: { url: string; children?: React.Re
   );
 }
 
+/** A non-US signal is shown but never scored; a support role or intern counts for less. */
+export function isScored(s: Signal) {
+  return !(s.geography === "non-US" && s.points == null);
+}
+
+export function SignalTags({ s }: { s: Signal }) {
+  return (
+    <>
+      {s.signal_type === "hiring" && s.subtype === "support" ? (
+        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted" title="Accounting, tax, general IT or admin: counts half">
+          support role
+        </span>
+      ) : null}
+      {s.signal_type === "hiring" && s.subtype === "intern" ? (
+        <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted" title="Internship: counts a quarter">
+          intern
+        </span>
+      ) : null}
+      {!isScored(s) ? (
+        <span className="rounded border border-border px-1.5 py-0.5 text-[11px] text-faint" title="tripwire ranks US buyers: this signal is shown but adds no points">
+          non-US, not scored
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 export function SignalRow({ s, showFirm }: { s: Signal & { firm_name?: string }; showFirm?: boolean }) {
   return (
     <li className="flex flex-col gap-1 border-b border-border py-2.5 last:border-0 sm:flex-row sm:items-start sm:gap-3">
-      <div className="flex shrink-0 items-center gap-2 sm:w-44">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:w-44">
         <span className="num text-xs text-faint">{day(s.signal_date)}</span>
         <SignalPill type={s.signal_type} />
+        <SignalTags s={s} />
       </div>
       <div className="min-w-0 flex-1">
         {showFirm && s.firm_name ? (

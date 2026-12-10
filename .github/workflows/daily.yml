@@ -5,13 +5,14 @@ name: daily
 # It starts from the snapshot in the private Supabase bucket (the last local full run, with its
 # Clay / PredictLeads hiring imports), refreshes SEC filings and job boards on top (Claude capped
 # at $0.10 a run, never Apollo), stores today's changes, publishes the public tables and uploads
-# the new snapshot. The config is read from secrets and written to gitignored paths; GitHub masks
-# secret values in the logs, so its name never shows there either.
+# the new snapshot, then tells the site to show the new data. The config is read from secrets and
+# written to gitignored paths; GitHub masks secret values in the logs, so its name never shows there
+# either.
 on:
   schedule:
     # GitHub cron is UTC. 12:00 UTC = 7:00 ET in winter (EST) and 8:00 ET in summer (EDT).
     - cron: "0 12 * * 1-5"
-  workflow_dispatch:
+  workflow_dispatch:  # the "Run workflow" button in the Actions tab
 
 concurrency:
   group: daily
@@ -67,6 +68,20 @@ jobs:
 
       - name: Publish the site's data (companies and signals only)
         run: uv run tripwire publish --config "$TRIPWIRE_PRIVATE_CONFIG"
+
+      # The site caches pages for an hour; this shows the new data now. Skipped (with a warning)
+      # until the SITE_URL and REVALIDATE_SECRET secrets exist.
+      - name: Refresh the site
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$REVALIDATE_SECRET" ]; then
+            echo "::warning::SITE_URL or REVALIDATE_SECRET not set; the site refreshes within the hour instead"
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 -X POST \
+            -H "x-revalidate-secret: $REVALIDATE_SECRET" "${SITE_URL%/}/api/revalidate"
 
       - name: Save the new snapshot
         run: uv run tripwire snapshot:push

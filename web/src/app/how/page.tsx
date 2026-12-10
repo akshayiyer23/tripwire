@@ -87,7 +87,8 @@ export default async function HowPage() {
             <li><span className="text-text">Timing:</span> hiring (weight 40), deals and funds (30), new leaders (20). Each signal fades by half over its half-life; only signals inside the look-back count.</li>
             <li><span className="text-text">Breadth:</span> +10% for each extra kind of signal.</li>
             <li><span className="text-text">Patterns:</span> signals picking up (+10%), new capital plus hiring (+15%), a new leader building a team (+15%).</li>
-            <li><span className="text-text">Discounts:</span> mostly-lender firms score at half; single-property raises and sales count half.</li>
+            <li><span className="text-text">US only:</span> tripwire ranks US buyers. A job or deal outside the US is shown on the firm&apos;s page, marked &quot;non-US, not scored&quot;, and adds nothing.</li>
+            <li><span className="text-text">Discounts:</span> support roles (accounting, tax, general IT, admin) count half and interns a quarter; mostly-lender firms score at half; single-property raises and sales count half.</li>
             <li><span className="text-text">Tiers:</span> set from the real score distribution (A is the top tenth).</li>
           </ul>
         </div>

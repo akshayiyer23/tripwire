@@ -6,16 +6,18 @@ import { SectionTitle, StatTile } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Health", description: "Source success rates, coverage, last run and cost per run." };
 
-const KIND_LABEL: Record<string, string> = { jobs: "Job boards", events: "Filings and news", import: "Weekly imports" };
+const KIND_LABEL: Record<string, string> = { jobs: "Job boards", events: "Filings and news", import: "Weekly imports", tenk: "Annual report (10-K) checks" };
 const SOURCE_LABEL: Record<string, string> = {
   edgar_8k: "SEC 8-K", form_d: "SEC Form D", newsroom: "Company newsrooms", prnewswire: "PR Newswire",
   clay: "Clay (web research)", clay_predictleads: "PredictLeads (via Clay)",
+  externally_managed: "Run by an outside manager (no staff or job board of its own)",
+  lender: "Mostly a lender (scored at half weight)",
 };
 
 export default async function HealthPage() {
   const { stats, health, runs } = await getSiteFacts();
   const last = runs.find((r) => r.mode === "full") ?? runs[0];
-  const groups = ["jobs", "events", "import"].map((k) => ({ kind: k, rows: health.filter((h) => h.kind === k) }));
+  const groups = ["jobs", "events", "import", "tenk"].map((k) => ({ kind: k, rows: health.filter((h) => h.kind === k) }));
 
   return (
     <div className="space-y-10">
@@ -34,13 +36,13 @@ export default async function HealthPage() {
       {groups.map((g) =>
         g.rows.length ? (
           <section key={g.kind}>
-            <SectionTitle>{KIND_LABEL[g.kind]}</SectionTitle>
+            <SectionTitle hint={g.kind === "tenk" ? "not job boards: these firms are skipped or scored at half" : undefined}>{KIND_LABEL[g.kind]}</SectionTitle>
             <div className="overflow-x-auto rounded-lg border border-border bg-surface">
               <table className="w-full text-sm">
                 <thead className="bg-surface-2 text-left text-xs uppercase tracking-wide text-faint">
                   <tr>
                     <th className="px-3 py-2 font-medium">Source</th>
-                    <th className="px-3 py-2 font-medium">{g.kind === "jobs" ? "Firms read" : g.kind === "import" ? "Firms covered" : "Items"}</th>
+                    <th className="px-3 py-2 font-medium">{g.kind === "jobs" ? "Firms read" : g.kind === "import" ? "Firms covered" : g.kind === "tenk" ? "Firms found" : "Items"}</th>
                     {g.kind === "jobs" ? <th className="px-3 py-2 font-medium">Success</th> : null}
                     <th className="px-3 py-2 font-medium">Last refreshed</th>
                   </tr>

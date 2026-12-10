@@ -18,6 +18,7 @@ export default async function DashboardPage() {
   }));
   const types = new Map<string, Set<string>>();
   for (const s of signals) {
+    if (s.geography === "non-US" && s.points == null) continue; // shown on the firm page, never scored
     if (!types.has(s.firm_id)) types.set(s.firm_id, new Set());
     types.get(s.firm_id)!.add(s.signal_type);
   }

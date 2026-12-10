@@ -47,8 +47,8 @@ class PublishPrivacyError(RuntimeError):
 
 
 def check_public(tables: dict[str, list[dict]], secrets: list[str]) -> None:
-    """Refuse a public payload with a people / draft / label column, or a secret string anywhere
-    (the private config's name, draft openers)."""
+    """Refuse a public payload with a people / draft / label column, a secret string anywhere
+    (the private config's name, draft openers), or a LinkedIn link."""
     blob_parts = []
     for table, rows in tables.items():
         for row in rows[:1]:
@@ -57,6 +57,10 @@ def check_public(tables: dict[str, list[dict]], secrets: list[str]) -> None:
                 raise PublishPrivacyError(f"public table {table} has private columns: {bad}")
         blob_parts.append(json.dumps(rows, default=str).lower())
     blob = "\n".join(blob_parts)
+    if "linkedin.com" in blob:
+        raise PublishPrivacyError(
+            "a linkedin.com link is in the public payload (the site never links there)"
+        )
     for s in secrets:
         if s and len(s) >= 4 and s.lower() in blob:
             raise PublishPrivacyError(
@@ -133,6 +137,24 @@ def _names(con, cfg: Config) -> dict[str, str]:
     return out
 
 
+def public_link(url: str | None, careers: str | None) -> str | None:
+    """The link the site shows for a signal. Never LinkedIn: an imported job found there links the
+    firm's own careers page instead, and is left off the site when we don't know that page."""
+    if url and "linkedin.com" in url.lower():
+        return careers
+    return url
+
+
+def _job_boards(con, cfg: Config) -> dict[str, str]:
+    """company_id -> the firm's own job board or careers page, from its latest hiring check."""
+    return dict(con.execute(
+        """select md5(config_name || '|' || company_key), arg_max(coalesce(board_url, careers_url), checked_at)
+           from bronze.raw_hiring_checks
+           where config_name = ? and coalesce(board_url, careers_url) is not null
+             and coalesce(board_url, careers_url) not ilike '%linkedin.com%'
+           group by all""", [cfg.name]).fetchall())  # fmt: skip
+
+
 def build_public(cfg: Config) -> Payload:
     p = Payload(datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
     con = db.connect(DB_PATH, read_only=True)
@@ -151,11 +173,12 @@ def build_public(cfg: Config) -> Payload:
             [cfg.name],
         ).fetchall()
         sigs = con.execute(
-            """select company_id, signal_id, signal_type, subtype, headline, detail, effective_date, source_url,
-                      source, points, geography, location
+            """select company_id, signal_id, signal_type, coalesce(role_weight, subtype), headline, detail,
+                      effective_date, source_url, source, points, geography, location, scored
                from gold.account_signal_points where config_name = ?""",
             [cfg.name],
         ).fetchall()
+        boards = _job_boards(con, cfg)
         vehicles = dict(con.execute(
             "select lower(trim(name)), vehicles from silver.stg_discovered where config_name = ? and status = 'accepted'",
             [cfg.name]).fetchall())  # fmt: skip
@@ -184,11 +207,15 @@ def build_public(cfg: Config) -> Payload:
                 "publish_id": p.publish_id,
             })  # fmt: skip
         p.tables["firms"] = firm_rows
+        # Hiring subtype is the role's weight class (core / support / intern). A non-US signal is
+        # shown with geography "non-US" and no points: it never scores.
         p.tables["signals"] = [{
             "id": sid, "firm_id": id_of[cid], "signal_type": t, "subtype": sub, "headline": head,
-            "amount_usd": first_amount(head, detail) or None, "signal_date": d, "source_url": url,
-            "source": src, "points": round(pts, 2), "geography": geo, "location": loc, "publish_id": p.publish_id,
-        } for cid, sid, t, sub, head, detail, d, url, src, pts, geo, loc in sigs if cid in id_of and url]  # fmt: skip
+            "amount_usd": first_amount(head, detail) or None, "signal_date": d, "source_url": link,
+            "source": src, "points": round(pts, 2) if scored else None,
+            "geography": geo if scored else "non-US", "location": loc, "publish_id": p.publish_id,
+        } for cid, sid, t, sub, head, detail, d, url, src, pts, geo, loc, scored in sigs
+          if cid in id_of and (link := public_link(url, boards.get(cid)))]  # fmt: skip
 
         by_name = {r["name"].lower(): r["id"] for r in firm_rows}
         p.tables["daily_changes"] = [{
@@ -274,11 +301,28 @@ def _source_health(con, cfg: Config) -> list[dict]:
         for source, read, total, last in con.execute(
             """select coalesce(source, layer, 'unknown'), count(*) filter (where hiring_status = 'checked'),
                       count(*), max(checked_at)
-               from bronze.raw_hiring_checks where run_id = ? and source is not null group by 1""",
+               from bronze.raw_hiring_checks where run_id = ? and source is not null and source <> '10-K'
+               group by 1""",
             [runs[0]],
         ).fetchall():
             out.append({"source": f"jobs:{source}", "kind": "jobs", "read": read, "total": total,
                         "rate": read / total if total else None, "last_refreshed": last})  # fmt: skip
+    # 10-K checks are not job boards: a firm run by an outside manager has no staff (and no board) of
+    # its own, and a firm that mostly lends is scored at half. Both are read from its annual report.
+    ext_firms, ext_last = con.execute(
+        """select count(distinct company_key), max(checked_at) from bronze.raw_hiring_checks
+           where config_name = ? and source = '10-K' and hiring_status = 'externally_managed'""",
+        [cfg.name],
+    ).fetchone()
+    lenders, lender_last = con.execute(
+        """select count(*) filter (where business_focus = 'commercial_mortgage'), max(loaded_at)
+           from silver.stg_companies where config_name = ?""",
+        [cfg.name],
+    ).fetchone()
+    out.append({"source": "tenk:externally_managed", "kind": "tenk", "read": ext_firms or 0,
+                "total": ext_firms or 0, "rate": None, "last_refreshed": ext_last})  # fmt: skip
+    out.append({"source": "tenk:lender", "kind": "tenk", "read": lenders or 0, "total": lenders or 0,
+                "rate": None, "last_refreshed": lender_last})  # fmt: skip
     for source, n, last in con.execute(
         """select source, count(*), max(seen_at) from bronze.raw_events
            where config_name = ? and run_id not like 'lookup-%' group by 1""",

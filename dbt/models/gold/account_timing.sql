@@ -16,6 +16,7 @@ with params as (
 distinct_roles as (
     select *
     from {{ ref('account_signal_points') }}
+    where scored  -- non-US signals never score
     qualify row_number() over (
         partition by config_name, company_id, signal_type,
             case when signal_type = 'hiring' then lower(trim(headline)) else signal_id end

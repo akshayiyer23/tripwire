@@ -1,7 +1,7 @@
 -- Every signal inside its look-back, with its decayed points:
 --   points = weight x weight_factor x 2^(-age_days / half_life_days)
--- account_timing keeps the strongest per type for scoring; the buyer and copy steps read all of
--- them, so a firm's best *US* signal can be used even when a foreign one scores higher.
+-- account_timing keeps the strongest scored one per type. Signals outside the US stay here (shown,
+-- marked "non-US, not scored") but never score: tripwire ranks US buyers.
 with cfg as (
     select * from {{ source('bronze', 'raw_config') }}
 ),
@@ -22,7 +22,10 @@ scored as (
     join {{ ref('signal_weights') }} w on w.signal_type = s.signal_type
 )
 
-select *, weight * weight_factor * pow(2, -age_days / half_life_days) as points
+select
+    *,
+    weight * weight_factor * pow(2, -age_days / half_life_days) as points,
+    not {{ is_non_us('geography', "concat_ws(' ', location, headline, detail)") }} as scored
 from scored
 where age_days <= lookback_days
   and known_on <= {{ as_of() }}  -- point in time: nothing we couldn't have known on that day

@@ -62,8 +62,8 @@ pace as (
             *,
             case when signal_type = 'hiring' then lower(trim(headline)) else signal_id end as sig_key
         from {{ ref('account_signal_points') }}
-        -- patterns only count US signals (a Europe-based leader doesn't make a US team build)
-        where not {{ is_non_us('geography', "coalesce(location, '') || ' ' || headline") }}
+        -- patterns only count scored (US) signals: a Europe-based leader doesn't make a US team build
+        where scored
     )
     group by all
 ),

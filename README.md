@@ -17,8 +17,8 @@ contact it): the first 30 came mostly from the model's own top 20, and 10 more w
 from ranks 40-150. Precision@5 and precision@25 still can't separate tripwire from a hiring-only
 ranking (both 100% on the labeled firms in their top 25), because almost every labeled top-25 firm
 was accepted. A second measure uses every label: for each two firms graded differently, is the
-better one ranked first? On all 40, tripwire gets 88% of those pairs right (95% interval 84-90%)
-and a hiring-only ranking 78% (74-81%). On the 13 held-out firms it is 84% vs 73%, with wider,
+better one ranked first? On all 40, tripwire gets 88% of those pairs right (95% interval 85-91%)
+and a hiring-only ranking 78% (74-82%). On the 13 held-out firms it is 89% vs 73%, with wider,
 overlapping intervals, and one held-out label (a lender) helped shape a rule, which flatters that
 number.
 

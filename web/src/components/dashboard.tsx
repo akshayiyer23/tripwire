@@ -284,7 +284,7 @@ function Feed({ recent, changes }: { recent: (Signal & { firm_name: string })[];
 
 function Taxonomy({ weights }: { weights: Weight[] }) {
   const about: Record<string, string> = {
-    hiring: "Open roles in deals, asset management, investor relations, data and AI on the firm's own job board. Interns count a quarter; finance and IT roles half; the 2nd role adds 50%, later ones 25%.",
+    hiring: "Open roles on the firm's own job board. Key roles (deals, asset management, investor relations, data and AI) count in full; support roles (accounting, tax, general IT, admin) half; interns a quarter. The 2nd role adds 50%, later ones 25%. US roles only.",
     acquisition_or_fund_close: "Acquisitions (8-K Item 2.01, press releases) and fund raises (Form D). Sales of $100M+ count half (capital to redeploy). Single-property raises count half.",
     new_leader: "A new CIO, CFO, COO, head of data or asset management (8-K Item 5.02 and announcements). A new CEO counts 75%; a reappointment never counts.",
     fit: "Points for matching the profile: firm type and size. Never decays.",

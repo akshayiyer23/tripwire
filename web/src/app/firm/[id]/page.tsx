@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 
 import { getFirm, getFirms, type Signal } from "@/lib/data";
 import { PROPERTY_LABEL, SIGNAL_LABEL, TIER_NOTE, TYPE_LABEL, day, money } from "@/lib/format";
-import { ScoreBar, SectionTitle, SignalPill, SourceLink, TierBadge } from "@/components/ui";
+import { ScoreBar, SectionTitle, SignalPill, SignalTags, SourceLink, TierBadge, isScored } from "@/components/ui";
 
 export async function generateStaticParams() {
   const firms = await getFirms();
@@ -18,20 +17,21 @@ export async function generateMetadata({ params }: PageProps<"/firm/[id]">): Pro
   return firm ? { title: firm.name, description: firm.why_now || `${firm.name} on tripwire` } : { title: "Firm not found" };
 }
 
-export default function FirmPage({ params }: PageProps<"/firm/[id]">) {
-  return (
-    <Suspense fallback={<FirmSkeleton />}>
-      <Firm params={params} />
-    </Suspense>
-  );
-}
+// The whole page must be static: an id that wasn't prerendered is generated before anything is
+// sent (no fallback shell), so an id that isn't a firm gets a real 404.
+export const ensureStatic = "navigation";
 
-async function Firm({ params }: { params: PageProps<"/firm/[id]">["params"] }) {
+// params are awaited before anything renders (no Suspense around them): an id that isn't a firm
+// gets notFound() before the response starts, so it is a real 404, not a 200 "not found" page.
+export default async function FirmPage({ params }: PageProps<"/firm/[id]">) {
   const { id } = await params;
   const { firm, signals } = await getFirm(id);
   if (!firm) notFound();
 
-  const hiring = signals.filter((s) => s.signal_type === "hiring");
+  // key roles first, then support roles, then interns; non-US roles last (shown, not scored)
+  const order = (x: Signal) => (isScored(x) ? 0 : 3) + (x.subtype === "support" ? 1 : x.subtype === "intern" ? 2 : 0);
+  const hiring = signals.filter((s) => s.signal_type === "hiring").sort((a, b) => order(a) - order(b) || (b.points ?? 0) - (a.points ?? 0));
+  const keyRoles = hiring.filter((h) => isScored(h) && h.subtype !== "support" && h.subtype !== "intern").length;
   const parts = [
     { label: "Fit", value: firm.fit_points ?? 0, color: "bg-faint/50" },
     { label: "Hiring", value: firm.hiring_points ?? 0, color: "bg-hiring" },
@@ -102,15 +102,18 @@ async function Firm({ params }: { params: PageProps<"/firm/[id]">["params"] }) {
 
       {hiring.length ? (
         <section>
-          <SectionTitle hint={`${hiring.length} relevant roles`}>Hiring</SectionTitle>
+          <SectionTitle hint={`${hiring.length} open role${hiring.length === 1 ? "" : "s"}, ${keyRoles} key`}>Hiring</SectionTitle>
           <ul className="grid gap-2 sm:grid-cols-2">
             {hiring.map((h) => (
               <li key={h.id} className="rounded-md border border-border bg-surface px-3 py-2">
-                <div className="text-sm font-medium">{h.headline}</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-sm font-medium">{h.headline}</span>
+                  <SignalTags s={h} />
+                </div>
                 <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-faint">
                   {h.location ? <span>{h.location}</span> : null}
                   <span className="num">{day(h.signal_date)}</span>
-                  <SourceLink url={h.source_url}>job posting</SourceLink>
+                  <SourceLink url={h.source_url}>{isCareersPage(h.source_url) ? "careers page" : "job posting"}</SourceLink>
                 </div>
               </li>
             ))}
@@ -133,6 +136,7 @@ async function Firm({ params }: { params: PageProps<"/firm/[id]">["params"] }) {
                         <SignalPill type={s.signal_type} />
                         <span className="num text-xs text-faint">{day(s.signal_date)}</span>
                         {s.amount_usd ? <span className="num text-xs text-muted">{money(s.amount_usd)}</span> : null}
+                        <SignalTags s={s} />
                         {s.points != null ? <span className="num ml-auto text-xs text-muted">+{s.points.toFixed(1)}</span> : null}
                       </div>
                       <p className="mt-1 text-sm">{s.headline}</p>
@@ -168,13 +172,12 @@ async function Firm({ params }: { params: PageProps<"/firm/[id]">["params"] }) {
   );
 }
 
-function FirmSkeleton() {
-  return (
-    <div className="animate-pulse space-y-6" aria-busy>
-      <div className="h-8 w-64 rounded bg-surface-2" />
-      <div className="h-4 w-96 max-w-full rounded bg-surface-2" />
-      <div className="h-3 w-full rounded bg-surface-2" />
-      <div className="h-40 w-full rounded bg-surface-2" />
-    </div>
-  );
+// An imported job whose only link was LinkedIn points at the firm's careers page instead.
+function isCareersPage(url: string) {
+  try {
+    const path = new URL(url).pathname.replace(/\/+$/, "");
+    return path === "" || /\/(careers?|jobs)$/i.test(path);
+  } catch {
+    return false;
+  }
 }

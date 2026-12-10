@@ -50,7 +50,8 @@ NON_US_PLACES = [
     "Austria", "Vienna", "Portugal", "Lisbon", "Czech", "Prague", "Asia", "APAC", "Asia Pacific",
     "Japan", "Tokyo", "China", "Shanghai", "Beijing", "Hong Kong", "Singapore", "Korea",
     "Seoul", "India", "Mumbai", "Australia", "Sydney", "Melbourne", "New Zealand", "Dubai",
-    "Saudi", "Israel", "Tel Aviv", "Latin America",
+    "Saudi", "Israel", "Tel Aviv", "Latin America", "Nordic", "Nordics", "Scandinavia",
+    "Scandinavian",
 ]  # fmt: skip
 
 

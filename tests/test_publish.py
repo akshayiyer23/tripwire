@@ -117,3 +117,16 @@ def test_supabase_url_may_be_the_project_or_the_api_url():
     assert pb.project_url("https://abc.supabase.co") == "https://abc.supabase.co"
     with pytest.raises(RuntimeError):
         pb.project_url("http://abc.supabase.co")
+
+
+def test_the_site_never_links_to_linkedin():
+    careers = "https://welltower.com/careers/"
+    assert pb.public_link("https://www.linkedin.com/jobs/view/4488434540/", careers) == careers
+    assert (
+        pb.public_link("https://www.linkedin.com/jobs/view/1/", None) is None
+    )  # left off the site
+    assert pb.public_link("https://prologis.wd5.myworkdayjobs.com/job/1", careers).startswith(
+        "https://prologis"
+    )
+    with pytest.raises(pb.PublishPrivacyError, match="linkedin"):
+        pb.check_public({"signals": [{"source_url": "https://www.LinkedIn.com/jobs/view/1"}]}, [])

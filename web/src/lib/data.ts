@@ -69,11 +69,24 @@ export type SourceHealth = { source: string; kind: string; read: number; total: 
 export type Weight = { signal_type: string; weight: number; half_life_days: number | null; lookback_days: number | null; note: string | null };
 export type Stat = { key: string; value: number; caption: string };
 
+/** The project URL only ("https://<ref>.supabase.co"): a pasted REST URL ("/rest/v1/") loses its
+ *  path, and anything that isn't https fails here with a clear message instead of a vague 404. */
+export function projectUrl(raw: string | undefined): string {
+  const value = (raw ?? "").trim();
+  let u: URL;
+  try {
+    u = new URL(value);
+  } catch {
+    throw new Error("NEXT_PUBLIC_SUPABASE_URL is not a URL. Use the project URL, like https://<ref>.supabase.co");
+  }
+  if (u.protocol !== "https:") throw new Error("NEXT_PUBLIC_SUPABASE_URL must start with https://");
+  return u.origin;
+}
+
 function db() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY must be set");
-  return createClient(url, key, { auth: { persistSession: false } });
+  if (!key) throw new Error("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY must be set");
+  return createClient(projectUrl(process.env.NEXT_PUBLIC_SUPABASE_URL), key, { auth: { persistSession: false } });
 }
 
 async function rows<T>(table: string, build?: (q: any) => any): Promise<T[]> { // eslint-disable-line @typescript-eslint/no-explicit-any

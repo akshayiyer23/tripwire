@@ -1,8 +1,15 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { getFirms, getSiteFacts } from "@/lib/data";
 import { TYPE_LABEL } from "@/lib/format";
 import { ScoreBar, SectionTitle, StatTile, TierBadge } from "@/components/ui";
+
+import firmDark from "../../public/screens/firm-dark.png";
+import firmLight from "../../public/screens/firm-light.png";
+
+// The firm in the screenshots (retake them with ?theme=light|dark when the page changes).
+const SCREENSHOT_FIRM = "prologis-ecd761";
 
 const EXAMPLES = [
   "What's happening at Prologis?",
@@ -114,9 +121,13 @@ export default async function Home() {
             </div>
           ))}
         </div>
-        <div className="mt-3 flex aspect-[16/7] items-center justify-center rounded-lg border border-dashed border-border-strong bg-surface-2 text-sm text-faint">
-          Demo GIF goes here
-        </div>
+        <figure className="mt-3">
+          <Link href={`/firm/${SCREENSHOT_FIRM}`} className="block overflow-hidden rounded-lg border border-border shadow-sm transition-opacity duration-150 hover:opacity-95">
+            <Image src={firmLight} alt="A tripwire firm page: why now, the score breakdown, and every open role with its source link" className="block h-auto w-full dark:hidden" sizes="(min-width: 1152px) 1120px, 100vw" placeholder="blur" />
+            <Image src={firmDark} alt="A tripwire firm page: why now, the score breakdown, and every open role with its source link" className="hidden h-auto w-full dark:block" sizes="(min-width: 1152px) 1120px, 100vw" placeholder="blur" />
+          </Link>
+          <figcaption className="mt-2 text-xs text-faint">A firm page. Every point in the score traces to a signal, and every signal links to its source.</figcaption>
+        </figure>
         <p className="mt-3 text-sm">
           <Link href="/how" className="text-accent hover:underline">The full method, the backtest and its caveats</Link>
         </p>

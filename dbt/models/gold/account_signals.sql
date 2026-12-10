@@ -58,7 +58,20 @@ hiring as (
             when p.posted_at is null then 'low'
             when p.source = 'clay_predictleads' then 'normal'  -- first seen by a crawler, a real date
             else 'high'
-        end as confidence
+        end as confidence,
+        -- the label the site shows: core roles count full, support roles and interns count less
+        case
+            when regexp_matches(lower(p.title), '\bintern(ship)?s?\b|summer (analyst|associate|program)')
+                then 'intern'
+            when regexp_matches(lower(p.title), 'accountant|accounting|\btax\b|controller|treasury')
+                then 'support'
+            when regexp_matches(
+                lower(p.title),
+                'acquisition|invest|asset manag|portfolio (manag|analyst)|investor relations|underwrit'
+                || '|\bdata\b|analytics|\bai\b|machine learning|artificial intelligence'
+            ) then 'core'
+            else 'support'
+        end as role_weight
     from {{ ref('stg_job_postings') }} p
     cross join (select unknown_age_days from weights where signal_type = 'hiring') w
     cross join params pr
@@ -99,6 +112,9 @@ events as (
                 not regexp_matches(s.headline, '[a-z]')
                 or (not regexp_matches(s.headline, '\d') and regexp_matches(s.summary, '\d'))
             ) then s.summary
+            -- a fund's legal wrapper means nothing to a reader: "Fund XI Global-TE Feeder, L.P.
+            -- raised ..." -> "Fund XI Global raised ..."
+            when s.source = 'form_d' then {{ clean_fund_name('s.headline') }}
             else s.headline
         end as headline,
         s.location,
@@ -120,7 +136,8 @@ events as (
         'event' as date_basis,
         s.signal_date as known_on,  -- filing / news date
         s.signal_subtype as subtype,  -- acquisition | fund_close | fund_raise | capital_redeploy | new_leader
-        'high' as confidence
+        'high' as confidence,
+        cast(null as varchar) as role_weight
     from {{ ref('stg_event_signals') }} s
     cross join params pr
     left join leader_effective le

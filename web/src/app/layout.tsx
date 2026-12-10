@@ -22,8 +22,9 @@ export const viewport: Viewport = {
   ],
 };
 
-// Runs before the first paint: the saved theme, else the system setting (no flash).
-const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");var d=t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",d)}catch(e){}`;
+// Runs before the first paint: ?theme=light|dark (one view, not saved: screenshots, shared links),
+// else the saved theme, else the system setting (no flash).
+const THEME_SCRIPT = `try{var q=new URLSearchParams(location.search).get("theme");var t=q==="light"||q==="dark"?q:localStorage.getItem("theme");var d=t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",d)}catch(e){}`;
 
 const NAV = [
   { href: "/ask", label: "Ask" },

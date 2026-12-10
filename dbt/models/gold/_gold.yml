@@ -45,6 +45,9 @@ models:
         data_tests: [not_null]
       - name: source_url
         data_tests: [not_null]
+      - name: scored
+        description: false for signals outside the US (shown, never scored)
+        data_tests: [not_null]
 
   - name: account_explanations
     description: Plain-English why-now and score breakdown for every account.
