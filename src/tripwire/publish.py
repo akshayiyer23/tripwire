@@ -111,6 +111,12 @@ class Payload:
     publish_id: str
     tables: dict[str, list[dict]] = field(default_factory=dict)
 
+    @property
+    def published_at(self) -> str:
+        """The publish time, set on every row: an upsert never re-applies the column's default,
+        so without this the site's "Published" date would stay at the first publish forever."""
+        return datetime.strptime(self.publish_id, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).isoformat()
+
     def counts(self) -> dict[str, int]:
         return {t: len(r) for t, r in self.tables.items()}
 
@@ -204,7 +210,7 @@ def build_public(cfg: Config) -> Payload:
                 "patterns": patterns or "", "score_breakdown": breakdown or "", "hiring_points": hp,
                 "event_points": ep, "leader_points": lp, "fit_points": fp, "hiring_volume": volume,
                 "is_discovered": bool(disc), "discovered_on": disc_on, "is_lender": focus == "commercial_mortgage",
-                "publish_id": p.publish_id,
+                "publish_id": p.publish_id, "published_at": p.published_at,
             })  # fmt: skip
         p.tables["firms"] = firm_rows
         # Hiring subtype is the role's weight class (core / support / intern). A non-US signal is

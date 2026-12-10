@@ -130,3 +130,8 @@ def test_the_site_never_links_to_linkedin():
     )
     with pytest.raises(pb.PublishPrivacyError, match="linkedin"):
         pb.check_public({"signals": [{"source_url": "https://www.LinkedIn.com/jobs/view/1"}]}, [])
+
+
+def test_every_publish_stamps_its_own_time_on_the_firms():
+    p = pb.Payload("20261210T213523Z")
+    assert p.published_at == "2026-12-10T21:35:23+00:00"
