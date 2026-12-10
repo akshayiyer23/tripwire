@@ -481,6 +481,23 @@ def publish(
     console.print(f"Published ({'private' if private else 'public'}): {counts}")
 
 
+@app.command(name="publish:verify")
+def publish_verify() -> None:
+    """Check what the browser's publishable key can do (read public; nothing private; no writes)."""
+    from tripwire import publish as pb
+    from tripwire.settings import get_settings
+
+    s = get_settings()
+    if not s.supabase_url or not s.supabase_publishable_key:
+        raise typer.BadParameter("set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in .env")
+    results = pb.verify_access(s.supabase_url, s.supabase_publishable_key)
+    for check, outcome in results.items():
+        console.print(f"  {check}: {outcome}")
+    bad = [c for c, o in results.items() if o.startswith(("LEAKED", "ALLOWED", "FAILED"))]
+    if bad:
+        raise typer.Exit(1)
+
+
 @app.command(name="snapshot:push")
 def snapshot_push() -> None:
     """Upload the database + small caches to the private Supabase bucket (CI and the worker start from it)."""

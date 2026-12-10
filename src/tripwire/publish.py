@@ -421,13 +421,22 @@ def auth_headers(key: str) -> dict[str, str]:
     return {"apikey": key, "Authorization": f"Bearer {key}"}
 
 
+def project_url(url: str) -> str:
+    """'https://abc.supabase.co/rest/v1/' or 'https://abc.supabase.co' -> 'https://abc.supabase.co'
+    (Supabase shows both; the code adds the /rest/v1 or /storage/v1 path itself)."""
+    from urllib.parse import urlparse
+
+    u = urlparse(url.strip())
+    if u.scheme != "https" or not u.netloc:
+        raise RuntimeError(
+            "SUPABASE_URL must be the project's https:// URL (keys never go over plain HTTP)"
+        )
+    return f"https://{u.netloc}"
+
+
 class Supabase:
     def __init__(self, url: str, key: str) -> None:
-        if not url.startswith("https://"):
-            raise RuntimeError(
-                "SUPABASE_URL must be the project's https:// URL (keys never go over plain HTTP)"
-            )
-        self.base = url.rstrip("/") + "/rest/v1"
+        self.base = project_url(url) + "/rest/v1"
         self._headers = {**auth_headers(key), "Content-Type": "application/json"}
         self._client = httpx.Client(timeout=60)
 
@@ -498,4 +507,26 @@ def preview(p: Payload, private: bool = False) -> Path:
         (out / f"{table}.json").write_text(
             json.dumps(rows, default=str, indent=1), encoding="utf-8"
         )
+    return out
+
+
+def verify_access(url: str, publishable_key: str) -> dict[str, str]:
+    """What the browser's publishable key (the anon role) can do. Expected: read public firms; get
+    nothing from the private schema; write nothing anywhere."""
+    base = project_url(url) + "/rest/v1"
+    h = auth_headers(publishable_key)
+    out = {}
+    r = httpx.get(f"{base}/firms", params={"select": "id", "limit": "1"}, headers=h, timeout=30)
+    out["read public.firms"] = (
+        "ok" if r.status_code == 200 and r.json() else f"FAILED ({r.status_code})"
+    )
+    for table in PRIVATE_TABLES:
+        r = httpx.get(f"{base}/{table}", params={"select": "*", "limit": "1"},
+                      headers={**h, "Accept-Profile": "private"}, timeout=30)  # fmt: skip
+        leaked = r.status_code == 200 and bool(r.json())
+        out[f"read private.{table}"] = "LEAKED" if leaked else f"refused ({r.status_code})"
+    r = httpx.post(f"{base}/firms", headers={**h, "Content-Type": "application/json"},
+                   content=json.dumps([{"id": "x", "name": "x", "score": 0, "display_score": 0, "tier": "C",
+                                        "rank": 0}]), timeout=30)  # fmt: skip
+    out["write public.firms"] = "ALLOWED" if r.status_code < 300 else f"refused ({r.status_code})"
     return out

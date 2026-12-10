@@ -31,11 +31,9 @@ def _auth() -> tuple[str, dict]:
         raise RuntimeError(
             "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set (see .env.example)"
         )
-    from tripwire.publish import auth_headers
+    from tripwire.publish import auth_headers, project_url
 
-    if not s.supabase_url.startswith("https://"):
-        raise RuntimeError("SUPABASE_URL must be the project's https:// URL")
-    return s.supabase_url.rstrip("/"), auth_headers(s.supabase_service_role_key.get_secret_value())
+    return project_url(s.supabase_url), auth_headers(s.supabase_service_role_key.get_secret_value())
 
 
 def pack(path: Path = LOCAL) -> Path:

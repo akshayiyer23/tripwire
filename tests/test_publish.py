@@ -110,3 +110,10 @@ def test_the_secret_key_is_read_from_either_env_name(monkeypatch):
     s = Settings(_env_file=None)
     assert s.supabase_service_role_key.get_secret_value() == "sb_secret_test"
     assert "sb_secret_test" not in repr(s)  # a secret never prints
+
+
+def test_supabase_url_may_be_the_project_or_the_api_url():
+    assert pb.project_url("https://abc.supabase.co/rest/v1/") == "https://abc.supabase.co"
+    assert pb.project_url("https://abc.supabase.co") == "https://abc.supabase.co"
+    with pytest.raises(RuntimeError):
+        pb.project_url("http://abc.supabase.co")

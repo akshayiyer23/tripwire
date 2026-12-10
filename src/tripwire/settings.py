@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # Stage 10: the site's database. The service role key writes (publish, snapshots); it never
     # goes in the browser. The browser's publishable key (sb_publishable_...) is only in Vercel.
     supabase_url: str | None = None
+    # the browser's key (sb_publishable_...): public by design; here only for publish:verify
+    supabase_publishable_key: str | None = None
     # the new "secret key" (sb_secret_...); SUPABASE_SECRET_KEY is accepted as well. A legacy
     # service_role JWT still works until Supabase retires those keys.
     supabase_service_role_key: SecretStr | None = Field(
