@@ -105,7 +105,9 @@ class HiringWaterfall:
         return result
 
     def _check_known_board(self, c: Company) -> HiringResult | None:
-        """A board URL saved from Clay: read its public feed directly, no site scan needed."""
+        """A saved board (from Clay, board discovery, or an earlier site scan): read its public feed
+        directly. No homepage needed, so a site that blocks cloud IPs (HTTP 403 in CI) still gets
+        its jobs read. If the board stops working, the site is scanned as before."""
         platform, _, ident = (c.ats_board or "").partition("|")
         if platform not in LAYER_ORDER:
             return None
@@ -117,9 +119,12 @@ class HiringWaterfall:
             layer="1_job_board_api" if platform in LAYER_1 else "2_enterprise_ats",
             source=platform,
             board_url=url,
+            ats_board=c.ats_board,
             postings=postings,
             detected=[platform],
-            note="board URL found by Clay",
+            note="featured openings only (full list is robots-disallowed)"
+            if platform == "ukg"
+            else "saved board read directly",
         )
 
     def _check_site(self, c: Company) -> HiringResult:
@@ -153,6 +158,7 @@ class HiringWaterfall:
                     source=platform,
                     board_url=url,
                     careers_url=scan.careers_url,
+                    ats_board=f"{platform}|{ident}",  # saved, so later runs skip the site scan
                     postings=postings,
                     detected=detected,
                     note=note,

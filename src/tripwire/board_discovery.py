@@ -103,8 +103,7 @@ def discover(
         results.append(f)
     con = db.connect(DB_PATH)
     try:
-        db.insert(con, "bronze.raw_overrides",
-                  ("config_name", "company_key", "field", "value", "via", "evidence"), overrides)  # fmt: skip
+        db.insert(con, "bronze.raw_overrides", db.OVERRIDE_COLUMNS, overrides)
     finally:
         con.close()
     return results

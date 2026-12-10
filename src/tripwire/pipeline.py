@@ -221,10 +221,18 @@ def step_hiring(ctx: RunContext, companies: list[Company]) -> list[HiringResult]
             ctx.run_id, ctx.config.name, c.key, c.name, r.status, r.layer, r.source, r.board_url,
             r.careers_url, r.reason, ",".join(r.detected) or None, len(r.postings), matching, r.note,
         ))  # fmt: skip
+    # A board found by scanning the firm's site is saved, so the next run reads it directly (and a
+    # homepage that blocks cloud IPs no longer hides a board we already know works).
+    boards = [
+        (ctx.config.name, c.key, "ats_board", r.ats_board, "scan", r.board_url)
+        for c, r in zip(companies, results, strict=True)
+        if r.status == "checked" and r.ats_board and r.ats_board != c.ats_board
+    ]
     con = db.connect(DB_PATH)
     try:
         db.insert(con, "bronze.raw_hiring_checks", db.HIRING_COLUMNS, hiring_rows)
         db.insert(con, "bronze.raw_job_postings", db.POSTING_COLUMNS, posting_rows)
+        db.insert(con, "bronze.raw_overrides", db.OVERRIDE_COLUMNS, boards)
     finally:
         con.close()
     ctx.hiring_results = results

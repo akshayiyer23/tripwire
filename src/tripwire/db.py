@@ -278,6 +278,8 @@ COMPANY_COLUMNS = (
     "manager_name", "manager_evidence", "business_focus", "fit_override",
 )  # fmt: skip
 
+OVERRIDE_COLUMNS = ("config_name", "company_key", "field", "value", "via", "evidence")
+
 HIRING_COLUMNS = (
     "run_id", "config_name", "company_key", "company_name", "hiring_status", "layer", "source",
     "board_url", "careers_url", "reason", "detected", "n_postings", "n_matching", "note",
