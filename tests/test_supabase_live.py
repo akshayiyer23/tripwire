@@ -18,4 +18,8 @@ def test_publishable_key_reads_public_but_never_private_and_never_writes():
     results = verify_access(s.supabase_url, s.supabase_publishable_key)
     assert results["read public.firms"] == "ok"
     assert all(v.startswith("refused") for k, v in results.items() if k.startswith("read private"))
+    assert results["read public.answers"].startswith(
+        "refused"
+    )  # people's questions stay server-side
+    assert results["read public.agent_log"].startswith("refused")
     assert results["write public.firms"].startswith("refused")

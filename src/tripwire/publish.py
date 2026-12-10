@@ -180,7 +180,8 @@ def build_public(cfg: Config) -> Payload:
         ).fetchall()
         sigs = con.execute(
             """select company_id, signal_id, signal_type, coalesce(role_weight, subtype), headline, detail,
-                      effective_date, source_url, source, points, geography, location, scored
+                      effective_date, source_url, source, points, geography, location, scored,
+                      case when signal_type = 'hiring' then subtype end
                from gold.account_signal_points where config_name = ?""",
             [cfg.name],
         ).fetchall()
@@ -213,14 +214,15 @@ def build_public(cfg: Config) -> Payload:
                 "publish_id": p.publish_id, "published_at": p.published_at,
             })  # fmt: skip
         p.tables["firms"] = firm_rows
-        # Hiring subtype is the role's weight class (core / support / intern). A non-US signal is
-        # shown with geography "non-US" and no points: it never scores.
+        # Hiring subtype is the role's weight class (core / support / intern) and role_category its
+        # team (investments, data_ai, ...). A non-US signal is shown with geography "non-US" and no
+        # points: it never scores.
         p.tables["signals"] = [{
-            "id": sid, "firm_id": id_of[cid], "signal_type": t, "subtype": sub, "headline": head,
-            "amount_usd": first_amount(head, detail) or None, "signal_date": d, "source_url": link,
-            "source": src, "points": round(pts, 2) if scored else None,
+            "id": sid, "firm_id": id_of[cid], "signal_type": t, "subtype": sub, "role_category": cat,
+            "headline": head, "amount_usd": first_amount(head, detail) or None, "signal_date": d,
+            "source_url": link, "source": src, "points": round(pts, 2) if scored else None,
             "geography": geo if scored else "non-US", "location": loc, "publish_id": p.publish_id,
-        } for cid, sid, t, sub, head, detail, d, url, src, pts, geo, loc, scored in sigs
+        } for cid, sid, t, sub, head, detail, d, url, src, pts, geo, loc, scored, cat in sigs
           if cid in id_of and (link := public_link(url, boards.get(cid)))]  # fmt: skip
 
         by_name = {r["name"].lower(): r["id"] for r in firm_rows}
@@ -588,6 +590,13 @@ def verify_access(url: str, publishable_key: str) -> dict[str, str]:
                       headers={**h, "Accept-Profile": "private"}, timeout=30)  # fmt: skip
         leaked = r.status_code == 200 and bool(r.json())
         out[f"read private.{table}"] = "LEAKED" if leaked else f"refused ({r.status_code})"
+    # Questions people asked and the agent log are server-only (migration 0003).
+    for table in ("answers", "agent_log"):
+        r = httpx.get(
+            f"{base}/{table}", params={"select": "*", "limit": "1"}, headers=h, timeout=30
+        )
+        leaked = r.status_code == 200 and bool(r.json())
+        out[f"read public.{table}"] = "LEAKED" if leaked else f"refused ({r.status_code})"
     r = httpx.post(f"{base}/firms", headers={**h, "Content-Type": "application/json"},
                    content=json.dumps([{"id": "x", "name": "x", "score": 0, "display_score": 0, "tier": "C",
                                         "rank": 0}]), timeout=30)  # fmt: skip

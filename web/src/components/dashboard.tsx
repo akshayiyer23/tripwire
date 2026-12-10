@@ -60,7 +60,7 @@ export function Dashboard({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
           <p className="mt-1 text-sm text-muted">
-            {firms.length} firms, ranked by score. Published <span className="num">{day(publishedAt)}</span>.
+            {firms.length} firms, ranked by score. Published <span className="num">{publishedAt ? `${publishedAt.slice(0, 16).replace("T", " ")} UTC` : ""}</span>.
           </p>
         </div>
       </div>
