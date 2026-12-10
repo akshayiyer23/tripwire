@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+/* Dark mode follows a class on <html> (set before paint by the theme script in layout.tsx). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tokens. Warm graphite neutrals, one signal accent, and one color per signal type. Components
+   use these names, never raw hex, so light and dark stay in step. */
+:root {
+  --bg: #fafaf9;
+  --surface: #ffffff;
+  --surface-2: #f5f5f4;
+  --border: #e7e5e4;
+  --border-strong: #d6d3d1;
+  --text: #1c1917;
+  --text-muted: #57534e;
+  --text-faint: #78716c;
+  --accent: #c2410c; /* text-safe orange on white (AA) */
+  --accent-strong: #ea580c; /* fills, bars */
+  --accent-soft: #fff1e8;
+  --hiring: #0f766e;
+  --hiring-soft: #e6f4f2;
+  --deal: #4f46e5;
+  --deal-soft: #eeedfd;
+  --leader: #b45309;
+  --leader-soft: #fdf3e3;
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #b91c1c;
+}
+
+.dark {
+  --bg: #0c0a09;
+  --surface: #151311;
+  --surface-2: #1c1917;
+  --border: #292524;
+  --border-strong: #3a3532;
+  --text: #f5f5f4;
+  --text-muted: #a8a29e;
+  --text-faint: #8a837e;
+  --accent: #fb923c;
+  --accent-strong: #f97316;
+  --accent-soft: #2a1a10;
+  --hiring: #2dd4bf;
+  --hiring-soft: #0f2624;
+  --deal: #a5b4fc;
+  --deal-soft: #1b1a33;
+  --leader: #fbbf24;
+  --leader-soft: #2a2110;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--text-faint);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-hiring: var(--hiring);
+  --color-hiring-soft: var(--hiring-soft);
+  --color-deal: var(--deal);
+  --color-deal-soft: var(--deal-soft);
+  --color-leader: var(--leader);
+  --color-leader-soft: var(--leader-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+}
+
+/* Numbers line up in tables and stat tiles. */
+.num {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -219,8 +219,21 @@ def build_public(cfg: Config) -> Payload:
         con.close()
     p.tables["weights"] = _weights()
     p.tables["eval_summary"] = _eval_summary(cfg)
-    p.tables["site_stats"] = _site_stats(p)
+    p.tables["site_stats"] = _site_stats(p) + _coverage_stats(cfg)
     return p
+
+
+def _coverage_stats(cfg: Config) -> list[dict]:
+    """Hiring coverage: of the top 80 firms by fit, the share whose job list we could read."""
+    from tripwire.coverage import load_rows, summarize, top_by_fit
+
+    rows = load_rows(cfg)
+    out = []
+    for n, key in ((80, "hiring_coverage_top80"), (len(rows), "hiring_coverage_all")):
+        sm = summarize(top_by_fit(rows, cfg, n))
+        out.append({"key": key, "value": round(sm["pct"], 1),
+                    "caption": f"hiring coverage, {'top 80 by fit' if n == 80 else 'all firms'} (% whose job list was read)"})  # fmt: skip
+    return out
 
 
 def _rejected_by_reason(con, cfg: Config) -> dict[str, int]:
