@@ -116,6 +116,16 @@ describe("agent loop", () => {
     expect(r.answer.summary).toBe("UDR is buying.");
   });
 
+  it("asks once when an answer has no sourced facts", async () => {
+    const client = fake([
+      [{ name: "get_firm", input: { firm_id: "udr-a7dea8" } }],
+      [{ name: "answer", input: { kind: "answer", summary: "UDR is buying.", facts: [], firm_ids: [] } }],
+      [{ name: "answer", input: { kind: "answer", summary: "UDR is buying.", facts: [{ text: "UDR acquired Bancroft Lofts.", sources: ["s3"] }], firm_ids: [] } }],
+    ]);
+    const r = await runAgent("UDR?", data, client, undefined, TODAY);
+    expect(r.answer.facts.map((f) => f.text)).toEqual(["UDR acquired Bancroft Lofts."]);
+  });
+
   it("stops after the call limit with an honest no_data", async () => {
     const client = fake([[{ name: "search_firms", input: { name: "x" } }]]);
     const r = await runAgent("loop forever", data, client, undefined, TODAY);

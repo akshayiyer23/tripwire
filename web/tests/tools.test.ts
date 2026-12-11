@@ -18,11 +18,12 @@ describe("search_firms", () => {
 });
 
 describe("get_firm", () => {
-  it("returns the firm and its signals, non-US marked as not scored", () => {
-    const r = getFirm(data, { firm_id: "prologis-ecd761" }) as { firm: { name: string }; signals: { signal_id: string; scored: boolean }[] };
+  it("returns the firm and its signals, non-US ones listed apart as not scored", () => {
+    type S = { signal_id: string; scored: boolean };
+    const r = getFirm(data, { firm_id: "prologis-ecd761" }) as { firm: { name: string }; signals: S[]; not_scored_outside_us: S[] };
     expect(r.firm.name).toBe("Prologis");
-    expect(r.signals.find((s) => s.signal_id === "s2")?.scored).toBe(false);
-    expect(r.signals.find((s) => s.signal_id === "s1")?.scored).toBe(true);
+    expect(r.signals.map((s) => s.signal_id)).toEqual(["s1"]);
+    expect(r.not_scored_outside_us.map((s) => [s.signal_id, s.scored])).toEqual([["s2", false]]);
   });
   it("labels support roles and never sends source URLs to the model", () => {
     const r = getFirm(data, { firm_id: "hines-1" }) as { signals: { signal_id: string; role: string }[] };
@@ -45,6 +46,12 @@ describe("filter_firms", () => {
   it("finds recent discoveries", () => {
     const r = filterFirms(data, { discovered_only: true, days: 7 }, TODAY) as { firms: { firm_id: string }[] };
     expect(r.firms.map((f) => f.firm_id)).toEqual(["acme-x"]);
+  });
+  it("separates fund raises from acquisitions", () => {
+    const r = filterFirms(data, { deal_kinds: ["fund_raise", "fund_close"] }, TODAY) as { total: number };
+    expect(r.total).toBe(0); // UDR's only deal is an acquisition
+    const a = filterFirms(data, { deal_kinds: ["acquisition"] }, TODAY) as { firms: { firm_id: string }[] };
+    expect(a.firms.map((f) => f.firm_id)).toEqual(["udr-a7dea8"]);
   });
   it("applies a time window to signals", () => {
     const r = filterFirms(data, { signal_types: ["acquisition_or_fund_close"], days: 10 }, TODAY) as { total: number };

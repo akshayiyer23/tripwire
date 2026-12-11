@@ -27,6 +27,9 @@ export const ROLE_CATEGORIES = [
 
 export const SIGNAL_TYPES = ["hiring", "acquisition_or_fund_close", "new_leader"] as const;
 
+/** Kinds of acquisition_or_fund_close signal: capital_redeploy is a $100M+ sale or financing. */
+export const DEAL_KINDS = ["acquisition", "fund_raise", "fund_close", "capital_redeploy"] as const;
+
 export const PROPERTY_TYPES = [
   "multifamily", "industrial", "office", "retail", "net_lease", "self_storage", "healthcare",
   "hospitality", "data_centers", "student_housing", "manufactured_housing", "land",
@@ -57,11 +60,16 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "filter_firms",
     description:
-      "Firms matching filters, best score first. Signal filters (signal_types, role_categories, days) keep firms with at least one matching US signal and return those signals. All filters are optional.",
+      "Firms matching filters, best score first. Signal filters (signal_types, deal_kinds, role_categories, days) keep firms with at least one matching US signal and return those signals. All filters are optional.",
     input_schema: {
       type: "object",
       properties: {
         signal_types: { type: "array", items: { type: "string", enum: [...SIGNAL_TYPES] } },
+        deal_kinds: {
+          type: "array",
+          items: { type: "string", enum: [...DEAL_KINDS] },
+          description: "Kinds of deal / fund signal. New funds or capital raised = fund_raise and fund_close.",
+        },
         role_categories: {
           type: "array",
           items: { type: "string", enum: [...ROLE_CATEGORIES] },
@@ -123,7 +131,7 @@ export const TOOLS: Anthropic.Tool[] = [
   {
     name: "answer",
     description:
-      "Give the final answer. Always finish by calling this exactly once. Every fact must list the ids (signal_id, firm_id or change_id) from tool results that support it.",
+      "Give the final answer. Always finish by calling this exactly once. Every fact must list the ids (signal_id, firm_id or change_id) from tool results that support it. Facts are claims about firms, signals or changes only; what you searched for and didn't find goes in the summary, never in facts.",
     input_schema: {
       type: "object",
       properties: {
@@ -212,6 +220,12 @@ export function searchFirms(d: Dataset, input: unknown) {
   return { matches: scored.map((x) => firmBrief(x.f)), note: scored.length ? undefined : "No tracked firm matches that name." };
 }
 
+function notCounted(sigs: Signal[]): string | null {
+  const out = sigs.filter((x) => !isScored(x));
+  if (!out.length) return null;
+  return `${out.length} signal${out.length > 1 ? "s" : ""} outside the US ${out.length > 1 ? "are" : "is"} not counted in the score (tripwire scores US activity only): ${out.map((x) => x.headline).join("; ")}`;
+}
+
 export function getFirm(d: Dataset, input: unknown) {
   const id = str((input as { firm_id?: unknown })?.firm_id);
   const f = d.firms.find((x) => x.id === id);
@@ -230,8 +244,13 @@ export function getFirm(d: Dataset, input: unknown) {
       patterns: f.patterns,
       mostly_lender_half_weight: f.is_lender,
       discovered_on: f.discovered_on,
+      // next to the score, in words, so an explanation of the score (or a drop) can't miss it
+      not_counted_in_score: notCounted(sigs),
     },
-    signals: sigs.map(signalBrief),
+    // Only US signals score. Non-US ones are listed apart so they're never mistaken for "no signal".
+    signals: sigs.filter(isScored).map(signalBrief),
+    not_scored_outside_us: sigs.filter((x) => !isScored(x)).map(signalBrief),
+    note: "The score counts US signals only. Signals in not_scored_outside_us are real but add no points.",
   };
 }
 
@@ -239,13 +258,14 @@ export function filterFirms(d: Dataset, input: unknown, today = Date.now()) {
   const i = (input ?? {}) as Record<string, unknown>;
   const types = list(i.signal_types, SIGNAL_TYPES);
   const roles = list(i.role_categories, ROLE_CATEGORIES);
+  const deals = list(i.deal_kinds, DEAL_KINDS);
   const states = list(i.states).map((s) => s.toUpperCase());
   const ptypes = list(i.property_types, PROPERTY_TYPES);
   const minScore = typeof i.min_score === "number" ? i.min_score : 0;
   const days = typeof i.days === "number" ? int(i.days, 1, 365, 90) : null;
   const discovered = i.discovered_only === true;
   const limit = int(i.limit, 1, 25, 10);
-  const signalFilter = types.length > 0 || roles.length > 0 || (days !== null && !discovered);
+  const signalFilter = types.length > 0 || roles.length > 0 || deals.length > 0 || (days !== null && !discovered);
 
   const rows = [];
   for (const f of [...d.firms].sort((a, b) => a.rank - b.rank)) {
@@ -260,6 +280,7 @@ export function filterFirms(d: Dataset, input: unknown, today = Date.now()) {
           s.firm_id === f.id &&
           isScored(s) &&
           (!types.length || types.includes(s.signal_type)) &&
+          (!deals.length || (s.signal_type === "acquisition_or_fund_close" && deals.includes((s.subtype ?? "") as (typeof DEAL_KINDS)[number]))) &&
           (!roles.length || (s.signal_type === "hiring" && roles.includes((s.role_category ?? "other") as (typeof ROLE_CATEGORIES)[number]))) &&
           (days === null || daysAgo(s.signal_date, today) <= days),
       );
