@@ -142,3 +142,13 @@ def test_config_comes_from_env_into_gitignored_paths(monkeypatch, tmp_path):
     cfg = tmp_path / "config" / "privcfg.yaml"
     assert cfg.read_text() == "name: privcfg\n" and oct(cfg.stat().st_mode)[-3:] == "600"
     assert (tmp_path / "data/seeds/companies_privcfg.csv").exists()
+
+
+def test_a_lookup_whose_board_failed_is_queued_and_says_so(monkeypatch, fresh):
+    queued = []
+    monkeypatch.setattr(w, "queue_board", lambda job_id: queued.append(job_id) or True)
+    run(monkeypatch, {"verdict": "WATCH", "could_not_check": ["hiring: ats_feed_failed:workday"]})
+    assert queued == ["abc123"] and fresh[-1][1]["result"]["board_queued"] is True
+    queued.clear()
+    run(monkeypatch, {"verdict": "WATCH", "could_not_check": []})
+    assert queued == [] and "board_queued" not in fresh[-1][1]["result"]

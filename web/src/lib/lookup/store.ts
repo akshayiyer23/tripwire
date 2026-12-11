@@ -32,6 +32,7 @@ export type LookupResult = {
   signals: LookupSignal[]; hiring_roles: string[]; could_not_check: string[]; as_of: string; seconds: number;
   cost_usd: number; cached: boolean;
   checks?: Partial<Record<"sec" | "website" | "hiring" | "news", boolean>>; // live lookups only
+  board_queued?: boolean; // the job board failed here; the next daily run reads it in full
 };
 
 const CACHE_DAYS = 7;

@@ -29,9 +29,9 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from tripwire.lookup_jobs import check_result, update
+from tripwire.lookup_jobs import board_retry_worth_it, check_result, queue_board, update
 
-JOB_TIMEOUT_S = 240
+JOB_TIMEOUT_S = 300  # Greystar (a 1,300-job Workday board, dozens of funds) measured 229 s
 QUEUE_MAX = 5
 SNAPSHOT_MAX_AGE_S = 24 * 3600
 # DuckDB and dbt kept small: the instance has 512 MB and a tenth of a CPU
@@ -162,6 +162,11 @@ def run_job(job: Job) -> None:
     except Exception as e:
         update(job.id, status="failed", error=f"result rejected: {type(e).__name__}")
         return
+    if board_retry_worth_it(result):  # e.g. Workday refusing Render's cloud IP
+        try:
+            result["board_queued"] = queue_board(job.id)
+        except Exception as e:
+            print(f"couldn't queue the job board of {job.id}: {e}", file=sys.stderr)
     update(job.id, status="done", result=result, cost_usd=result.get("cost_usd"))
 
 

@@ -245,6 +245,12 @@ export function LookupView({ r }: { r: LookupResult }) {
         </div>
       </div>
       {r.checks ? <Checks checks={r.checks} /> : null}
+      {r.board_queued ? (
+        <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
+          <span className="font-medium">Job board added to tomorrow&apos;s run.</span>{" "}
+          <span className="text-muted">It couldn&apos;t be read from here; the next weekday run reads it in full, and looking this firm up again after that shows the full result.</span>
+        </p>
+      ) : null}
       {r.reasons.length ? (
         <ul className="list-disc space-y-1 pl-5 text-sm">
           {r.reasons.map((x, i) => <li key={i}>{x}</li>)}
