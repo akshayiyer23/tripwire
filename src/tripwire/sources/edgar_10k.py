@@ -105,6 +105,8 @@ SECTORS = {
     "outdoor_advertising": r"billboards?|outdoor advertising|advertising (?:structures|displays|faces)"
     r"|transit advertising|advertising space",
     "timber": r"timberlands?|\btimber\b|sawlogs?|wood products|pulpwood|harvest volumes?",
+    "farmland": r"farmland|\bfarms?\b|tillable|row crops|permanent crops|\bcrops?\b|agricultur\w*"
+    r"|orchards?|vineyards?|irrigat\w*|tenant farmers?|growers?",
     "prisons": r"correctional|detention|incarcerat\w*|\binmates?\b|reentry|offenders?",
     "document_storage": r"records management|information management|secure shredding|shredding"
     r"|records and information|physical storage|records storage|storage of (?:physical )?records"
@@ -302,8 +304,9 @@ def fetch_10k_facts(http: HttpClient, cik: str, cache_dir: Path) -> TenKFacts:
     url = latest_10k_url(http, cik)
     if not url:
         return TenKFacts()
-    # v3: adds sector counts. Bump the folder name whenever parse_10k_text learns a new fact.
-    path = cache_dir / "tenk_facts_v3" / (url.rsplit("/", 2)[-2] + ".json")  # accession number
+    # v4: adds the farmland sector. Bump the folder name whenever parse_10k_text learns a new fact
+    # (and snapshot.CACHE_PARTS with it, so the daily run gets the new counts).
+    path = cache_dir / "tenk_facts_v4" / (url.rsplit("/", 2)[-2] + ".json")  # accession number
     if path.exists():
         f = TenKFacts(**json.loads(path.read_text()))
         # The rule is re-applied to the saved counts, so tuning it needs no download.

@@ -235,3 +235,21 @@ def test_a_site_table_drops_rows_this_publish_no_longer_has(monkeypatch):
     pb.push(p)
     assert ("delete", "source_health", {"source": 'not.in.("jobs:workday","tenk:lender")'}) in calls
     assert not any(c[0] == "delete" and c[1] == "weights" for c in calls)  # empty: never wiped
+
+
+def test_farmland_and_timber_reits_are_tagged_from_their_10k_and_never_scored():
+    from pathlib import Path
+
+    from tripwire import snapshot
+    from tripwire.sources.edgar_10k import classify_focus
+
+    assert classify_focus(0, 0, {"farmland": 120, "timber": 3}, 10) == "farmland"
+    assert classify_focus(0, 0, {"timber": 200}, 20) == "timber"
+    assert (
+        classify_focus(0, 0, {"farmland": 30}, 400) is None
+    )  # an apartment REIT mentioning irrigation
+    fit = (
+        Path(__file__).resolve().parents[1] / "dbt" / "models" / "gold" / "account_fit.sql"
+    ).read_text()
+    assert "not in ('farmland', 'timber')" in fit
+    assert "tenk_facts_v4" in snapshot.CACHE_PARTS  # the daily run gets the new counts

@@ -37,6 +37,9 @@ matched as (
         list_contains(g.types_list, c.company_type) as type_in_icp
     from {{ ref('stg_companies') }} c
     join cfg g on g.config_name = c.config_name
+    -- tripwire tracks commercial real estate: farmland and timber REITs (read from the 10-K) are
+    -- never scored or listed. They stay in stg_companies, so discovery still knows them.
+    where coalesce(c.business_focus, '') not in ('farmland', 'timber')
 )
 
 select

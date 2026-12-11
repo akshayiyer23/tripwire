@@ -513,4 +513,5 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - Granite REIT (Toronto) was tracked because EDGAR's SIC list gives a foreign filer no state; the universe now reads the company record and leaves out foreign addresses. "MID America" and "Alexanders": SEC names drop hyphens and apostrophes, so a small table puts them back.
 - The health page kept a stale "10-K 0/50" row: keyed site tables were upserted, never pruned. They now drop rows a publish no longer has.
 - Scored on the same day, the top 25 is identical before and after (25/25 names, ranks and scores).
+- Farmland and timber REITs (Farmland Partners, Gladstone Land, Rayonier, Weyerhaeuser) are no longer tracked: the 10-K check gained a farmland sector next to timber, and gold leaves both out (they stay in silver so discovery still knows them). They already scored 0 under the fit rule; the top 25 is identical.
 

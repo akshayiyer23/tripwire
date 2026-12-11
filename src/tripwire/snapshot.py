@@ -21,7 +21,7 @@ from tripwire.settings import CACHE_DIR, DATA_DIR, DB_PATH, get_settings
 
 BUCKET = "snapshots"
 NAME = "latest.tar.gz"
-CACHE_PARTS = ("llm", "tenk_facts_v3", "tenk_lending_v1", "robots", "wikidata")
+CACHE_PARTS = ("llm", "tenk_facts_v4", "tenk_lending_v1", "robots", "wikidata")
 LOCAL = DATA_DIR / "snapshot.tar.gz"
 
 
