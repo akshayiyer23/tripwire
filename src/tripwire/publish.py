@@ -25,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from tripwire import db
+from tripwire import db, room_check
 from tripwire.config import Config
 from tripwire.money import first_amount
 from tripwire.settings import DB_PATH, DBT_DIR, EXPORTS_DIR, get_settings
@@ -417,6 +417,26 @@ def _site_stats(p: Payload) -> list[dict]:
     return [{"key": k, "value": float(v), "caption": caption} for k, v, caption in stats]
 
 
+def room_card(a, draft: dict) -> room_check.Card:
+    """One room card's drafts with the facts they may use (signals, research, 10-K)."""
+    from tripwire.hooks import HIRING, LEADER
+
+    texts = [a.rebrand(draft.get("opener_best", "")), a.rebrand(draft.get("follow_up", ""))]
+    from tripwire.prospects import _day
+
+    source = [
+        f"{s.text} {s.detail or ''} {s.location or ''} {_day(s.date)} {' '.join(s.facts)}"
+        for s in a.signals
+    ]
+    source += [f["fact"] for f in a.firm_facts]
+    return room_check.Card(
+        a.display, [t for t in texts if t],
+        roles=[s.text for s in a.signals if s.type == HIRING],
+        leaders=[s.text for s in a.signals if s.type == LEADER],
+        source="\n".join(source),
+    )  # fmt: skip
+
+
 def build_private(cfg: Config) -> Payload:
     """The room: top 25 with buyer titles (never names), drafts and send windows; review queue."""
     from tripwire import prospects as pr
@@ -433,6 +453,10 @@ def build_private(cfg: Config) -> Payload:
     if (ck / "copy.csv").exists():
         for r in csv.DictReader((ck / "copy.csv").open(newline="", encoding="utf-8-sig")):
             drafts.setdefault(r["company_id"], r)
+            if r.get("placeholder") == "True" and r.get(
+                "role"
+            ):  # no person found: the rule's title
+                buyers.setdefault(r["company_id"], f"{r['role']} (suggested title)")
     con = db.connect(DB_PATH, read_only=True)
     try:
         names = _names(con, cfg)
@@ -441,11 +465,15 @@ def build_private(cfg: Config) -> Payload:
                from silver.stg_companies where config_name = ?""", [cfg.name]).fetchall())  # fmt: skip
         review = con.execute(
             """select candidate_key, name, firm_type, confidence, reason, evidence_urls[1], max_offering, first_seen
-               from silver.stg_discovered where config_name = ? and status = 'review'""",
+               from silver.stg_discovered where config_name = ? and status = 'review'
+               order by confidence desc nulls last, max_offering desc nulls last""",
             [cfg.name],
         ).fetchall()
     finally:
         con.close()
+    problems = room_check.room_problems([room_card(a, drafts.get(a.company_id, {})) for a in top])
+    if problems:
+        raise RuntimeError("Room check failed, nothing published:\n  " + "\n  ".join(problems))
     p.tables["room_accounts"] = [{
         "firm_id": firm_id(names.get(keys[a.company_id], a.display), keys[a.company_id]), "rank": i,
         "buyer_title": buyers.get(a.company_id), "opener": a.rebrand(drafts.get(a.company_id, {}).get("opener_best", "")),

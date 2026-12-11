@@ -23,6 +23,7 @@ Code checks (an opener fails on any of them):
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -362,9 +363,12 @@ class Ledger:
     and "usually means" may appear only once."""
 
     second_sentences: list[str] = field(default_factory=list)
+    questions: set[str] = field(default_factory=set)  # every question asked so far, normalized
 
     def problems(self, s2: str) -> list[str]:
         out = []
+        if _norm(s2) in self.questions:
+            out.append("this question is already used for another firm")
         if (
             _IC.search(s2)
             and sum(bool(_IC.search(x)) for x in self.second_sentences) >= MAX_IC_PER_RUN
@@ -383,6 +387,14 @@ class Ledger:
         s = sentences(opener)
         if len(s) > 1:
             self.second_sentences.append(s[1])
+        self.add_questions(opener)
+
+    def add_questions(self, text: str) -> None:
+        self.questions |= {_norm(q) for q in questions_in(text)}
+
+
+def questions_in(text: str) -> list[str]:
+    return [q for q in sentences(text) if q.rstrip().endswith("?")]
 
 
 @dataclass
@@ -476,8 +488,31 @@ def check_opener(text: str, ctx: CopyContext) -> list[str]:
     return problems
 
 
+# A follow-up stays on the opener's pain; a question about recruiting changes the subject.
+_RECRUITING = re.compile(
+    r"\b(?:filling (?:a|the|that) (?:role|seat|position)|look for (?:first )?(?:in|when)|"
+    r"candidates?|interview\w*|recruit\w*|when (?:hiring|you hire))\b",
+    re.I,
+)
+# "until that seat is filled" is about an open seat; a named or interim officer holds it
+_OPEN_SEAT = re.compile(
+    r"\b(?:until|while) (?:that|the) (?:seat|role|position) (?:is|stays)\b", re.I
+)
+
+
 def check_followup(text: str, opener: str, new_fact: str, ctx: CopyContext) -> list[str]:
     problems = []
+    if len(sentences(text)) != 2:
+        problems.append("needs exactly 2 sentences: the new fact, then one question")
+    if _RECRUITING.search(text):
+        problems.append("asks about recruiting: stay on the opener's pain")
+    if _OPEN_SEAT.search(text) and re.search(
+        r"\b(?:announced|named|appointed|interim)\b", text, re.I
+    ):
+        problems.append("talks about an open seat that someone holds")
+    last_q = questions_in(text)
+    if last_q and _norm(last_q[-1]) in ctx.ledger.questions:
+        problems.append("this question is already used for another firm")
     n = word_count(text)
     if n >= 40:
         problems.append(f"{n} words, need under 40")
@@ -638,22 +673,76 @@ def template_opener(lead_fact: str, pain_key: str, ledger: Ledger | None = None)
     return f"{s1} {pick or (fresh or options)[0]}"
 
 
-# Open, easy questions tied to the reader's job (one line to answer), per pain.
+# Open, easy questions tied to the reader's job (one line to answer), per pain. Several each, so
+# no two firms in one export get the same question.
 FOLLOWUP_QUESTIONS = {
-    "deal_fund": "How is the team splitting the extra underwriting right now?",
-    "deal_fund_sponsor": "How does the team get a new property from first look to a decision today?",
-    "new_leader": "What's first on your list for the reporting you inherited?",
-    "leader_change": "What is the new leadership asking your team for that it didn't before?",
-    "analyst_hiring": "How is the team covering deal work until that seat is filled?",
-    "ops_data_hiring": "How does reporting across the portfolio get put together today?",
-    "fallback_deal": "How is investor reporting keeping up with the new assets?",
-    "capital_redeploy": "How is the team sorting through new deals for that money?",
+    "deal_fund": [
+        "How is the team splitting the extra underwriting right now?",
+        "What does a first pass on a new deal look like for your team today?",
+        "How many deals does the team screen in a typical week right now?",
+        "What slows a deal down most between first look and committee?",
+        "Who builds the model when a new deal comes in, and how long does it take?",
+    ],
+    "deal_fund_sponsor": [
+        "How does the team get a new property from first look to a decision today?",
+        "Who on the team runs the numbers when a new property comes in?",
+        "How do investor updates get put together as the property count grows?",
+    ],
+    "new_leader": [
+        "What's first on your list for the reporting you inherited?",
+        "Which of the reports you took over are you planning to change first?",
+        "What does the reporting setup you inherited look like today?",
+    ],
+    "leader_change": [
+        "What is the new leadership asking your team for that it didn't before?",
+        "Which reports has your team been asked to change since the change at the top?",
+        "What has your team been asked to look at first under the new leadership?",
+    ],
+    "analyst_hiring": [
+        "How is the team splitting new deal work while the search goes on?",
+        "How many deals is each person on the team looking at right now?",
+        "Which part of the deal work takes the team the longest right now?",
+        "How does a new deal get its first look on your team today?",
+    ],
+    "ops_data_hiring": [
+        "How does reporting across the portfolio get put together today?",
+        "Which monthly report takes your team the longest to pull together?",
+        "How many systems does the team pull numbers from for the portfolio report?",
+        "Who on the team owns getting the property data into one place each month?",
+        "How long does the monthly portfolio report take from close to sent?",
+        "Where do the numbers for the portfolio dashboard come from today?",
+    ],
+    "fallback_deal": [
+        "How is investor reporting keeping up with the new assets?",
+        "How long does the quarterly investor report take your team right now?",
+        "What part of lender reporting takes your team the most time each quarter?",
+        "How does each new property get added to the monthly close today?",
+        "Who on the finance team pulls the numbers for investor updates?",
+        "Which report for investors or lenders takes the longest to finish each quarter?",
+    ],
+    "capital_redeploy": [
+        "How is the team sorting through new deals for that money?",
+        "What kinds of deals is the team looking at first for that capital?",
+        "How many new deals is the team reviewing since the sale closed?",
+    ],
 }
 
 
-def template_followup(new_fact: str, pain_key: str = "deal_fund") -> str:
+def template_followup(
+    new_fact: str, pain_key: str = "deal_fund", ledger: Ledger | None = None
+) -> str:
+    """The new fact, then the first question for this pain not yet used in this export."""
     fact = re.sub(r"\s*\([^)]*\)", "", new_fact).strip().rstrip(".")
-    return f"{fact}. {FOLLOWUP_QUESTIONS.get(pain_key, FOLLOWUP_QUESTIONS['deal_fund'])}"
+    options = FOLLOWUP_QUESTIONS.get(pain_key) or FOLLOWUP_QUESTIONS["deal_fund"]
+    used = ledger.questions if ledger else set()
+    pool = [q for q in options if _norm(q) not in used] or [
+        q
+        for k, qs in FOLLOWUP_QUESTIONS.items()
+        if k != pain_key
+        for q in qs
+        if _norm(q) not in used
+    ]  # every question for this pain is taken: borrow the nearest unused one
+    return f"{fact}. {(pool or options)[0]}"
 
 
 # -- Haiku: writer, judge, rewrite, follow-up ---------------------------------------------------
@@ -709,7 +798,9 @@ PLAIN_SYSTEM = """Would a person say this out loud on a call? Score each text 1 
       same team, so is that stretching you yet?"
   4 = plain, maybe one slightly formal word: "More capital means a longer deal queue for the same
       few people."
-  3 = noticeably written, not spoken: "predominantly located across", "noncontrolling interest"
+  3 = noticeably written, not spoken: "predominantly located across", "noncontrolling interest",
+      or a sentence that stacks loose nouns no one would say together: "rebuilding the numbers by
+      hand for each new site and tool across the portfolio"
   2 = stiff or showy: "widens the pile your group must vet"
   1 = jargon nobody would say out loud
 Quote the exact phrase that most drives each score, copied verbatim."""
@@ -722,10 +813,11 @@ Return one version."""
 )
 
 FOLLOWUP_SYSTEM = f"""You draft a day-5 follow-up to a cold-email opener. It is a draft; nothing
-is sent. Under 40 words. State ONE new fact the opener did not use (given), in plain words, tied to
-the reader's job (given). Never guess why something happened or what a hire or deal is meant to do:
-state the fact only. Then ask one open, easy question about their work, starting with "How" or
-"What", that they can answer in one line. Never ask for "yes or no". Do not reuse any phrase of 5
+is sent. Under 40 words. Two sentences. First, state ONE new fact the opener did not use (given), in plain words, with
+no comment on it. Never guess why something happened or what a hire or deal is meant to do. Then ask
+one open, easy question about the same pain as the opener (given), starting with "How" or "What",
+that they can answer in one line. Never ask about recruiting, candidates or what they look for in a
+hire. If the fact names an interim officer, say "interim". Never ask for "yes or no". Do not reuse any phrase of 5
 or more words from the opener, including its question.
 They have not replied, so never refer to anything they said.
 Rules: use only the new fact and the opener's facts; never add numbers, names or claims. Do not
@@ -963,6 +1055,74 @@ def plain_score(llm: LLM, texts: list[str]) -> list[tuple[int, str]]:
     return [by_i.get(i, (3, "(not scored)")) for i in range(len(texts))]
 
 
+# Filing words people don't say on a call, swapped for the spoken version. Numbers, names and places
+# are never touched, so a swapped draft still passes the fact checks.
+_SPOKEN = [
+    (
+        r",? as of (?:January|February|March|April|May|June|July|August|September|October|November|"
+        r"December) \d{1,2}, \d{4}",
+        "",
+    ),
+    (r"\bowned or held interests in\b", "has stakes in"),
+    (r"\bowns and operates\b", "owns"),
+    (r"\bincome-producing\s+", ""),
+    (r"\bnoncontrolling interest\b", "minority stake"),
+    (r"\ban? approximately\b", "about a"),
+    (r"\bapproximately\b", "about"),
+    (r"\b(\w+ Apartments) multifamily community\b", r"\1"),
+    (r"\bmultifamily community\b", "apartment community"),
+    (r"\bpublicly traded\s+", ""),
+    (r",? (?:and its|with its|with) target (?:size )?(?:is )?(?:undisclosed|not disclosed)", ""),
+]
+
+
+def spoken(text: str) -> str:
+    for pat, rep in _SPOKEN:
+        text = re.sub(pat, rep, text, flags=re.I)
+    return " ".join(text.split())
+
+
+MAKE_PLAIN_SYSTEM = """Rewrite one cold-email draft so it sounds like a person talking on a call.
+A grader said the quoted phrase sounds written, not spoken. Say the same thing in everyday words.
+Keep every number, name and place exactly as written, keep the same facts and the same question,
+and keep the same number of sentences. Do not add facts, opinions or guesses. No exclamation marks,
+em dashes, colons or emoji."""
+
+
+def make_plain(
+    llm: LLM, text: str, quote: str, check: Callable[[str], list[str]]
+) -> tuple[str, int, list[str]]:
+    """(rewrite, its plain score, its problems): one rewrite of a draft the plain-talk judge scored
+    under PLAIN_MIN. The caller keeps the rewrite only with no problems and a score of PLAIN_MIN+."""
+    swapped = spoken(text)  # free first: filing words swapped for spoken ones
+    if swapped != text and not check(swapped):
+        sc, q = plain_score(llm, [swapped])[0]
+        if sc >= PLAIN_MIN:
+            return swapped, sc, []
+        text, quote = swapped, q
+    new, score, problems = text, 0, ["no rewrite"]
+    for _ in range(2):  # a rewrite that only reaches 3 gets one more pass on its new weak phrase
+        try:
+            res = llm.parse(
+                bucket="copy_haiku",
+                system=MAKE_PLAIN_SYSTEM,
+                output_model=FollowUp,
+                max_tokens=1500,
+                user=f"Draft: {text}\nPhrase that sounds written: {quote}",
+            )
+        except LLMError:
+            break
+        new = " ".join(res.text.split())
+        problems = check(new)
+        if problems:
+            break
+        score, quote = plain_score(llm, [new])[0]
+        if score >= PLAIN_MIN:
+            break
+        text = new
+    return new, score, problems
+
+
 def write_followup(
     llm: LLM, ctx: CopyContext, opener: str, new_fact: str, role: str = "", pain_key: str = ""
 ) -> tuple[str, str, list[str]]:
@@ -988,7 +1148,7 @@ def write_followup(
         if score >= PLAIN_MIN:
             return text, "model", []
         problems = [f"plain talk {score}: '{quote}'"]
-    t = template_followup(new_fact, pain_key)
+    t = template_followup(new_fact, pain_key, ctx.ledger)
     return (
         t,
         f"template (model draft failed: {'; '.join(problems)})",

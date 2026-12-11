@@ -191,6 +191,8 @@ def prospects(
                 cfg, http, spend, settings.apollo_api_key, work, today, pilot, positions
             )
             show("buyers", st)
+    if "polish" in wanted:
+        show("polish", pr.step_polish(cfg, llm, work, today))
     if "plain" in wanted:
         show("plain words", pr.step_plain(cfg, llm, work, today))
     if "copy" in wanted:

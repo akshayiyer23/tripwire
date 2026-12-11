@@ -48,8 +48,11 @@ from tripwire.llm.copy import (
     Lead,
     Ledger,
     _norm,
+    check_followup,
+    check_opener,
     display_name,
     fix_article,
+    make_plain,
     plain_score,
     specific_tokens,
     strip_firm,
@@ -522,10 +525,11 @@ def _sig_fact(display: str, s: Sig) -> str:
             where = f" in {loc}" if loc and loc.split(",")[0].lower() not in title.lower() else ""
         article = "an" if title[:1].lower() in "aeiou" else "a"
         return f"{display} is hiring {article} {title}{where}."
-    if s.facts:
+    if s.facts and not (s.type == LEADER and re.search(r"\binterim\b", s.text, re.I)):
         return fix_article(sorted(s.facts, key=lambda f: (not has_number(f), len(f)))[0])
     if s.type == LEADER:
-        return f"{display} announced a new {leader_role(s.text) or 'leader'} on {_day(s.date)}."
+        interim = "interim " if re.search(r"\binterim\b", s.text, re.I) else ""
+        return f"{display} announced a new {interim}{leader_role(s.text) or 'leader'} on {_day(s.date)}."
     return s.detail or s.text
 
 
@@ -596,17 +600,48 @@ def _source_text(a: Account, leads: list[Lead], extra: str) -> str:
     return text + "\n" + short_states(text)  # "Cypress, TX" is in the source as well
 
 
-def pick_followup_fact(a: Account, opener: str, today: date, hook_url: str = "") -> str | None:
-    """A fact the opener didn't use: a second signal first, then the 10-K, then more detail on
-    the hook's own signal. 'Didn't use' = none of its specific details (numbers, places, names
-    other than the firm's own) already appear in the opener."""
+# 10-K lines that are true but no reason to write: when the firm was formed, deposit insurance,
+# legal status. A follow-up needs a fact about the business (size, deals, properties).
+_TRIVIA = re.compile(
+    r"\b(?:formed|incorporated|organized|commenced operations|FDIC|insured|deposits?|"
+    r"qualif\w+ as a REIT|taxed as|Maryland|Delaware|headquartered|employees)\b",
+    re.I,
+)
+
+
+def pick_followup_fact(
+    a: Account, opener: str, today: date, hook_url: str = "", rule: str = "", pain_key: str = ""
+) -> str | None:
+    facts = followup_facts(a, opener, today, hook_url, rule, pain_key)
+    return facts[0] if facts else None
+
+
+def followup_facts(
+    a: Account, opener: str, today: date, hook_url: str = "", rule: str = "", pain_key: str = ""
+) -> list[str]:
+    """A fact the opener didn't use, on the opener's pain: a second signal with the same pain
+    first, then the 10-K, then more detail on the hook's own signal; another signal only as a last
+    resort (a software hire is no fact for a CFO's reporting question). 'Didn't use' = none of its
+    specific details (numbers, places, names other than the firm's own) appear in the opener."""
     display = a.display
     usable = [s for s in order_signals(a.signals, today) if s.geo != NON_US]
     others = [s for s in usable if s.url != hook_url]
     same = [s for s in usable if s.url == hook_url]
-    candidates = [f for s in others for f in (s.facts or [_sig_fact(display, s)])]
-    candidates += [f["fact"] for f in a.firm_facts]
+
+    def fits(s: Sig) -> bool:
+        return not pain_key or pick_pain(s, rule, a.has_ic)[0] == pain_key
+
+    def facts(s: Sig) -> list[str]:
+        return (
+            [_sig_fact(display, s)]
+            if s.type in (HIRING, LEADER)
+            else (s.facts or [_sig_fact(display, s)])
+        )
+
+    candidates = [f for s in others if fits(s) for f in facts(s)]
+    candidates += [f["fact"] for f in a.firm_facts if not _TRIVIA.search(f["fact"])]
     candidates += [f for s in same for f in s.facts]
+    candidates += [f for s in others if not fits(s) for f in facts(s)]
     words = _norm(opener).split()
 
     def in_opener(detail: str) -> bool:
@@ -614,12 +649,13 @@ def pick_followup_fact(a: Account, opener: str, today: date, hook_url: str = "")
         # "Opportunistic Credit II" matches "Opportunistic Credit Fund II" (whole words only)
         return all(any(w.startswith(d) for w in words) for d in _norm(detail).split())
 
+    out = []
     for c in dict.fromkeys(candidates):
         own = strip_firm(strip_firm(c, a.name), display)  # the firm's own names are no detail
         details = [t for t in specific_tokens(own, c) if len(_norm(t)) > 2]
         if details and not any(in_opener(t) for t in details):
-            return c
-    return None
+            out.append(c)
+    return out
 
 
 def step_copy(
@@ -641,6 +677,7 @@ def step_copy(
     order = {a.company_id: i for i, a in enumerate(accounts)}
     for r in sorted(ck.rows.values(), key=lambda r: order.get(r["company_id"], 999)):
         ledger.add(r["opener_best"])
+        ledger.add_questions(r["follow_up"])
     todo = []  # (account, buyer key, role, rule, role_start, is placeholder)
     for a in accounts:
         verified = [r for r in buyers.for_company(a.company_id) if r["verified"] == "True"]
@@ -664,7 +701,9 @@ def step_copy(
         )
         try:
             res = write_opener(llm, ctx, role, leads, extra)
-            new_fact = pick_followup_fact(a, res.best.text, today, res.lead.signal_url)
+            new_fact = pick_followup_fact(
+                a, res.best.text, today, res.lead.signal_url, rule, res.lead.pain_key
+            )
             fu, fu_path, fu_problems = ("", "none: no second fact on file", [])
             if new_fact:
                 fu, fu_path, fu_problems = write_followup(
@@ -674,6 +713,7 @@ def step_copy(
             st.skipped.append(f"{a.name}: spend cap")
             break
         ledger.add(res.best.text)
+        ledger.add_questions(fu)
         hook_sig = next((s for s in a.signals if s.url == res.lead.signal_url), None)
         facts = (hook_sig.facts if hook_sig else [])[:2] + [f["fact"] for f in a.firm_facts][:1]
         ck.put(
@@ -711,6 +751,66 @@ def step_copy(
     return st
 
 
+def step_polish(cfg: Config, llm: LLM, accounts: list[Account], today: date) -> StepStats:
+    """One pass over the room's cards in rank order: a follow-up is re-drafted when its fact is off
+    the opener's pain, or it breaks a rule (a repeated or recruiting question, an open seat that
+    someone holds, a role or number not in the firm's signals). Good cards are kept as they are."""
+    from tripwire import room_check
+    from tripwire.publish import room_card
+
+    copy = Checkpoint(cfg, "copy", COPY_COLS)
+    st = StepStats()
+    ledger = Ledger()
+    for a in accounts:
+        key, r = next(
+            ((k, r) for k, r in copy.rows.items() if r["company_id"] == a.company_id), (None, None)
+        )
+        if not r:
+            continue
+        opener = r["opener_best"]
+        pain_key = next((k for k, v in PAINS.items() if v == r["pain"]), "")
+        leads, _, extra = build_leads(a, r["rule"], r["role"], "", today)
+        ctx = CopyContext(
+            a.display, _source_text(a, leads, extra) + "\n" + a.name, ledger, a.has_ic
+        )
+        options = followup_facts(a, opener, today, r["hook_url"], r["rule"], pain_key)
+        fact = options[0] if options else None
+        old = r["follow_up"]
+        why = []
+        if fact and fact != r["follow_up_fact"]:
+            why.append("a fact on the opener's pain")
+        if r["follow_up_path"].startswith("template"):
+            why.append("a template: try other facts for a model draft")
+        if old:
+            why += check_followup(old, opener, r["follow_up_fact"], ctx)
+            why += room_check.card_problems(room_card(a, {"follow_up": old}))
+        elif fact:
+            why.append("no follow-up yet")
+        if why and fact:
+            try:
+                tries = [write_followup(llm, ctx, opener, f, r["role"], pain_key) + (f,)
+                         for f in options[:1]]  # fmt: skip
+                for f in options[1:3]:  # a fact a model draft can say plainly beats a template
+                    if tries[-1][1] == "model":
+                        break
+                    tries.append(write_followup(llm, ctx, opener, f, r["role"], pain_key) + (f,))
+                fu, path, problems, fact = next((t for t in tries if t[1] == "model"), tries[0])
+            except SpendCapExceeded:
+                st.skipped.append("spend cap")
+                break
+            fields = {k: v for k, v in r.items() if k != "key"}
+            copy.put(key, **{**fields, "follow_up": fu, "follow_up_fact": fact, "follow_up_path": path,
+                             "follow_up_problems": "; ".join(problems)})  # fmt: skip
+            st.done += 1
+            st.log.append(f"{a.display}: follow-up re-drafted ({why[0]}) via {path.split(' (')[0]}")
+            old = fu
+        else:
+            st.reused += 1
+        ledger.add(opener)
+        ledger.add_questions(old)
+    return st
+
+
 PLAIN_COLS = ["company_id", "role", "opener_before", "opener_plain", "opener_quote",
               "follow_up_before", "follow_up_plain", "follow_up_quote", "action"]  # fmt: skip
 
@@ -722,7 +822,6 @@ def step_plain(cfg: Config, llm: LLM, accounts: list[Account], today: date) -> S
     log = Checkpoint(cfg, "plain", PLAIN_COLS)
     by_id = {a.company_id: a for a in accounts}
     st = StepStats()
-    redraft_openers = []
     for key, r in list(copy.rows.items()):
         if log.has(key):
             st.reused += 1
@@ -736,33 +835,55 @@ def step_plain(cfg: Config, llm: LLM, accounts: list[Account], today: date) -> S
         o_score, o_quote = scores[0]
         f_score, f_quote = scores[1] if len(scores) > 1 else (5, "")
         action = "kept"
-        if o_score < PLAIN_MIN:
-            action = "opener re-drafted"
-            redraft_openers.append(key)
-        elif f_score < PLAIN_MIN and r["follow_up_fact"] and r["company_id"] in by_id:
-            a = by_id[r["company_id"]]
+        a = by_id.get(r["company_id"])
+        if a and (o_score < PLAIN_MIN or f_score < PLAIN_MIN):
             leads, _, extra = build_leads(a, r["rule"], r["role"], "", today)
-            ctx = CopyContext(a.display, _source_text(a, leads, extra))
-            pain_key = next((k for k, v in PAINS.items() if v == r["pain"]), "")
-            fu, path, problems = write_followup(
-                llm, ctx, r["opener_best"], r["follow_up_fact"], r["role"], pain_key
+            others = Ledger()
+            for k2, r2 in copy.rows.items():
+                if k2 != key:
+                    others.add(r2["opener_best"])
+                    others.add_questions(r2["follow_up"])
+            ctx = CopyContext(
+                a.display, _source_text(a, leads, extra) + "\n" + a.name, others, a.has_ic
             )
             fields = {k: v for k, v in r.items() if k != "key"}
-            copy.put(key, **{**fields, "follow_up": fu, "follow_up_path": path,
-                             "follow_up_problems": "; ".join(problems)})  # fmt: skip
-            action = "follow-up re-drafted"
+            done = []
+            try:
+                if o_score < PLAIN_MIN:
+                    new, sc, probs = make_plain(
+                        llm, r["opener_best"], o_quote, lambda t, ctx=ctx: check_opener(t, ctx)
+                    )
+                    if not probs and sc >= PLAIN_MIN:
+                        fields["opener_best"] = new
+                        done.append(f"opener {o_score}->{sc}")
+                    else:
+                        done.append(
+                            f"opener {o_score}, rewrite rejected ({sc}; {'; '.join(probs)[:80]})"
+                        )
+                if f_score < PLAIN_MIN and r["follow_up"]:
+                    new, sc, probs = make_plain(
+                        llm, r["follow_up"], f_quote,
+                        lambda t, o=fields["opener_best"], f=r["follow_up_fact"], ctx=ctx: check_followup(t, o, f, ctx),
+                    )  # fmt: skip
+                    if not probs and sc >= PLAIN_MIN:
+                        fields["follow_up"] = new
+                        done.append(f"follow-up {f_score}->{sc}")
+                    else:
+                        done.append(
+                            f"follow-up {f_score}, rewrite rejected ({sc}; {'; '.join(probs)[:80]})"
+                        )
+            except SpendCapExceeded:
+                st.skipped.append("spend cap")
+                break
+            copy.put(key, **fields)
+            action = "; ".join(done)
         log.put(key, company_id=r["company_id"], role=r["role"], opener_before=r["opener_best"],
                 opener_plain=o_score, opener_quote=o_quote, follow_up_before=r["follow_up"],
                 follow_up_plain=f_score, follow_up_quote=f_quote, action=action)  # fmt: skip
         st.done += 1
-        st.failed_checks += action != "kept"
+        st.failed_checks += "rejected" in action
         if action != "kept":
             st.log.append(f"{r['role'][:40]}: {action} (opener {o_score}, follow-up {f_score})")
-    # Failing openers: drop them from the copy checkpoint so step_copy writes them again.
-    for key in redraft_openers:
-        copy.rows.pop(key, None)
-    if redraft_openers:
-        copy.save()
     return st
 
 

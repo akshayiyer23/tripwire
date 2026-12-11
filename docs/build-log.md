@@ -515,3 +515,10 @@ A probe over all 218 firms (honest User-Agent, robots.txt checked on every host,
 - Scored on the same day, the top 25 is identical before and after (25/25 names, ranks and scores).
 - Farmland and timber REITs (Farmland Partners, Gladstone Land, Rayonier, Weyerhaeuser) are no longer tracked: the 10-K check gained a farmland sector next to timber, and gold leaves both out (they stay in silver so discovery still knows them). They already scored 0 under the fit rule; the top 25 is identical.
 
+### 95. Room quality pass: unique questions, follow-ups on the opener's pain, facts from the firm's signals
+- Five firms shared one follow-up question: the fallback template had a single question per pain. Each pain now has several, picked so no question repeats in an export, and a room check (`room_check.py`) runs before every private publish and refuses on a repeated question.
+- Follow-ups pick a fact on the opener's pain (a software hire is no fact for a CFO's reporting question), skip 10-K trivia (formation dates, deposit insurance), and may not ask about recruiting. The room check also refuses a draft that names a role or number not in that firm's signals, or calls an interim officer anything but interim.
+- The plain-talk judge scored all 50 drafts; anything under 4 got a free word swap (filing words for spoken ones), then up to two targeted rewrites that must keep every number and name. The judge moves by a point between runs, so a few drafts sit at 3.
+- TA Realty and Host Hotels had no buyer row (they joined the top 25 after the buyer step): they get the title their signal points to, labeled "suggested title". No Apollo credits.
+- Review queue: most confident first, then the largest offering; one-word names wait behind "Show all".
+

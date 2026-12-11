@@ -12,6 +12,7 @@ import { getFirms } from "@/lib/data";
 import { money } from "@/lib/format";
 import { COOKIE, sessionOk, slugOk } from "@/lib/room/auth";
 import { loadRoom } from "@/lib/room/data";
+import { orderReview, splitTitle } from "@/lib/room/review";
 
 import { signOut } from "./actions";
 
@@ -37,6 +38,7 @@ async function Room({ params }: { params: PageProps<"/room/[slug]">["params"] })
   const firms = await getFirms();
   const { accounts, review } = await loadRoom(firms);
   const withTitle = accounts.filter((a) => a.buyer_title).length;
+  const queue = orderReview(review);
   const tierA = accounts.filter((a) => a.firm.tier === "A").length;
 
   return (
@@ -92,7 +94,19 @@ async function Room({ params }: { params: PageProps<"/room/[slug]">["params"] })
                 </div>
                 <dl className="grid w-full gap-x-6 gap-y-1 text-sm sm:w-auto sm:grid-cols-[auto_auto]">
                   <dt className="text-xs text-faint">Talk to</dt>
-                  <dd>{a.buyer_title ?? <span className="text-faint">no title found</span>}</dd>
+                  <dd>
+                    {(() => {
+                      const t = splitTitle(a.buyer_title);
+                      if (!t.title) return <span className="text-faint">no title found</span>;
+                      return t.suggested ? (
+                        <>
+                          {t.title} <span className="text-xs text-faint">suggested title</span>
+                        </>
+                      ) : (
+                        t.title
+                      );
+                    })()}
+                  </dd>
                   <dt className="text-xs text-faint">Send window</dt>
                   <dd className="text-muted">{a.send_window ?? ""}</dd>
                 </dl>
@@ -118,7 +132,7 @@ async function Room({ params }: { params: PageProps<"/room/[slug]">["params"] })
       </section>
 
       <section>
-        <SectionTitle hint="firms discovery wasn't sure about; not scored or shown publicly">Review queue</SectionTitle>
+        <SectionTitle hint="clearest first: most confident, then largest offering; not scored or shown publicly">Review queue</SectionTitle>
         <div className="overflow-x-auto rounded-lg border border-border bg-surface">
           <table className="w-full text-sm">
             <thead className="bg-surface-2 text-left text-xs uppercase tracking-wide text-faint">
@@ -131,7 +145,7 @@ async function Room({ params }: { params: PageProps<"/room/[slug]">["params"] })
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {review.slice(0, 20).map((r) => (
+              {queue.shown.map((r) => (
                 <tr key={r.candidate_key} className="align-top">
                   <td className="num whitespace-nowrap px-3 py-2 text-faint">{r.first_seen ?? ""}</td>
                   <td className="px-3 py-2">
@@ -145,11 +159,13 @@ async function Room({ params }: { params: PageProps<"/room/[slug]">["params"] })
             </tbody>
           </table>
         </div>
-        {review.length > 20 ? (
+        {queue.rest.length ? (
           <details className="mt-3">
-            <summary className="cursor-pointer text-sm text-accent">Show all {review.length}</summary>
+            <summary className="cursor-pointer text-sm text-accent">
+              Show all {review.length} (includes one-word names too vague to judge)
+            </summary>
             <ul className="mt-2 divide-y divide-border rounded-lg border border-border bg-surface text-sm">
-              {review.slice(20).map((r) => (
+              {queue.rest.map((r) => (
                 <li key={r.candidate_key} className="grid gap-1 px-3 py-2 sm:grid-cols-[6rem_14rem_1fr]">
                   <span className="num text-faint">{r.first_seen ?? ""}</span>
                   {r.evidence_url ? <a href={r.evidence_url} target="_blank" rel="noopener noreferrer" className="hover:text-accent">{r.name}</a> : <span>{r.name}</span>}
