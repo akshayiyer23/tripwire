@@ -5,4 +5,9 @@ tripwire:
       type: duckdb
       # tripwire sets TRIPWIRE_DB to the absolute path of data/tripwire.duckdb
       path: "{{ env_var('TRIPWIRE_DB', '../data/tripwire.duckdb') }}"
-      threads: 4
+      threads: "{{ env_var('TRIPWIRE_DBT_THREADS', '4') | int }}"
+      # The lookup worker runs on a small machine: it caps DuckDB's memory and spills to disk.
+      settings:
+        memory_limit: "{{ env_var('TRIPWIRE_DUCKDB_MEMORY', '80%') }}"
+        threads: "{{ env_var('TRIPWIRE_DUCKDB_THREADS', '4') | int }}"
+        preserve_insertion_order: false

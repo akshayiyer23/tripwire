@@ -6,12 +6,25 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import type { Change, Firm, Signal } from "../data-types";
 
+/** A finished public live lookup (from public.lookups), as the agent may cite it. */
+export type CachedLookup = {
+  id: string;
+  query: string;
+  created_at: string;
+  result: {
+    name: string; verdict: string; score: number | null; display_score: number | null; tier: string | null;
+    rank_today: number | null; out_of: number | null; reasons: string[]; as_of: string; hq_state: string | null;
+    firm_type: string | null; signals: { type: string; text: string; amount: string; date: string; url: string; points: number }[];
+  };
+};
+
 export type Dataset = {
   firms: Firm[];
   signals: Signal[];
   changes: Change[];
   publishedAt: string;
   publishId: string;
+  lookups?: CachedLookup[];
 };
 
 export const ROLE_CATEGORIES = [
@@ -109,8 +122,8 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
-    name: "start_lookup",
-    description: "Look up a firm that is not tracked yet, live from public sources.",
+    name: "get_lookup",
+    description: "A recent live lookup (last 7 days) of a firm that isn't tracked: verdict, score and signals. Try this before start_lookup.",
     input_schema: {
       type: "object",
       properties: { name: { type: "string" } },
@@ -119,12 +132,13 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
-    name: "get_lookup",
-    description: "Check on a live lookup started with start_lookup.",
+    name: "start_lookup",
+    description:
+      "Offer the visitor a live lookup of a firm that isn't tracked and has no recent lookup. It doesn't run anything itself: the page shows them a button (it takes about a minute). Then answer kind no_data and say the button is there.",
     input_schema: {
       type: "object",
-      properties: { lookup_id: { type: "string" } },
-      required: ["lookup_id"],
+      properties: { name: { type: "string" } },
+      required: ["name"],
       additionalProperties: false,
     },
   },
@@ -322,10 +336,31 @@ export function compareFirms(d: Dataset, input: unknown) {
   };
 }
 
-const NO_LOOKUPS = {
-  status: "unavailable",
-  message: "Live lookups for firms that aren't tracked yet are not available yet. Only tracked firms can be answered.",
-};
+export function getLookup(d: Dataset, input: unknown) {
+  const q = norm(str((input as { name?: unknown })?.name));
+  if (!q) return { error: "name is required" };
+  const words = q.split(" ").filter((w) => w && !STOP.has(w));
+  const hit = (d.lookups ?? []).find((l) => {
+    const n = norm(`${l.query} ${l.result.name}`);
+    return n.includes(q) || (words.length > 0 && words.every((w) => n.split(" ").includes(w)));
+  });
+  if (!hit) return { found: false, note: "No live lookup of this firm in the last 7 days." };
+  const r = hit.result;
+  return {
+    found: true,
+    lookup_id: `lookup:${hit.id}`,
+    name: r.name, verdict: r.verdict, score: r.display_score, tier: r.tier, rank_today: r.rank_today, out_of: r.out_of,
+    hq_state: r.hq_state, firm_type: r.firm_type, as_of: r.as_of, reasons: r.reasons,
+    note: "A live lookup, scored the same way as tracked firms but not on the tracked list.",
+    signals: r.signals.slice(0, 8).map((x, i) => ({ signal_id: `lookup:${hit.id}:${i}`, type: x.type, date: x.date, headline: x.text, amount: x.amount || undefined })),
+  };
+}
+
+function offerLookup(input: unknown) {
+  const name = str((input as { name?: unknown })?.name, 80);
+  if (!name) return { error: "name is required" };
+  return { offered: true, name, message: `The page now shows the visitor a button to look up ${name} live (about a minute). Answer kind no_data and say so.` };
+}
 
 export type ToolRun = { result: unknown; ids: string[] };
 
@@ -338,8 +373,8 @@ export function runTool(d: Dataset, name: string, input: unknown, today = Date.n
     case "filter_firms": result = filterFirms(d, input, today); break;
     case "list_changes": result = listChanges(d, input, today); break;
     case "compare_firms": result = compareFirms(d, input); break;
-    case "start_lookup":
-    case "get_lookup": result = NO_LOOKUPS; break;
+    case "get_lookup": result = getLookup(d, input); break;
+    case "start_lookup": result = offerLookup(input); break;
     default: result = { error: `Unknown tool ${name}` };
   }
   return { result, ids: collectIds(result) };
@@ -349,7 +384,7 @@ function collectIds(v: unknown, out: string[] = []): string[] {
   if (Array.isArray(v)) v.forEach((x) => collectIds(x, out));
   else if (v && typeof v === "object") {
     for (const [k, x] of Object.entries(v)) {
-      if ((k === "firm_id" || k === "signal_id" || k === "change_id") && typeof x === "string") out.push(x);
+      if ((k === "firm_id" || k === "signal_id" || k === "change_id" || k === "lookup_id") && typeof x === "string") out.push(x);
       else collectIds(x, out);
     }
   }

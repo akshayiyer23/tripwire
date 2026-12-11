@@ -84,12 +84,18 @@ describe("runTool", () => {
     const r = runTool(data, "get_firm", { firm_id: "udr-a7dea8" }, TODAY);
     expect(r.ids).toEqual(expect.arrayContaining(["udr-a7dea8", "s3"]));
   });
-  it("live lookups say they're not available yet", () => {
-    expect(runTool(data, "start_lookup", { name: "X" }).result).toMatchObject({ status: "unavailable" });
+  it("start_lookup only offers a lookup; it runs nothing", () => {
+    expect(runTool(data, "start_lookup", { name: "Bridge Investment Group" }).result).toMatchObject({ offered: true, name: "Bridge Investment Group" });
+  });
+  it("get_lookup finds a recent live lookup and makes it citable", () => {
+    const r = runTool(data, "get_lookup", { name: "bridge investment" });
+    expect(r.result).toMatchObject({ found: true, verdict: "WATCH", score: 19 });
+    expect(r.ids).toEqual(["lookup:lk1", "lookup:lk1:0"]);
+    expect(runTool(data, "get_lookup", { name: "Nobody Holdings" }).result).toMatchObject({ found: false });
   });
   it("every tool has a schema and the model can't write SQL", () => {
     expect(TOOLS.map((t) => t.name)).toEqual([
-      "search_firms", "get_firm", "filter_firms", "list_changes", "compare_firms", "start_lookup", "get_lookup", "answer",
+      "search_firms", "get_firm", "filter_firms", "list_changes", "compare_firms", "get_lookup", "start_lookup", "answer",
     ]);
     expect(JSON.stringify(TOOLS).toLowerCase()).not.toMatch(/\bsql\b|query string/);
   });

@@ -8,6 +8,7 @@ import { anthropic, runAgent } from "@/lib/agent/agent";
 import { admit, clientIp, ipHash, refund, spend, upstash } from "@/lib/agent/limits";
 import { cachedAnswer, logQuestion, questionHash, saveAnswer } from "@/lib/agent/store";
 import { getAgentDataset } from "@/lib/data";
+import { recentLookups } from "@/lib/lookup/store";
 
 export const maxDuration = 60;
 
@@ -28,7 +29,9 @@ export async function POST(request: Request) {
   if (question.length < 3 || question.length > 500) return Response.json({ type: "error", message: MESSAGES.input }, { status: 400 });
 
   const ip = ipHash(clientIp(request.headers));
-  const data = await getAgentDataset();
+  // recent live lookups too, so the agent can answer about a firm someone looked up this week
+  const [published, lookups] = await Promise.all([getAgentDataset(), recentLookups().catch(() => [])]);
+  const data = { ...published, lookups: lookups.flatMap((l) => (l.result ? [{ id: l.id, query: l.query, created_at: l.created_at, result: l.result }] : [])) };
   const hash = questionHash(question, data.publishId);
   const encoder = new TextEncoder();
 

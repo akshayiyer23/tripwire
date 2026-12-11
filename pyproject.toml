@@ -20,6 +20,10 @@ dependencies = [
 
 [project.optional-dependencies]
 orchestrate = ["dagster>=1.8", "dagster-webserver>=1.8"]
+worker = [
+    "fastapi==0.165.0",
+    "uvicorn==0.54.0",
+]
 
 [project.scripts]
 tripwire = "tripwire.cli:app"

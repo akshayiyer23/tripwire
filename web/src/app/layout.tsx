@@ -29,6 +29,7 @@ const THEME_SCRIPT = `try{var q=new URLSearchParams(location.search).get("theme"
 const NAV = [
   { href: "/ask", label: "Ask" },
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/lookup", label: "Lookup" },
   { href: "/how", label: "How it works" },
   { href: "/health", label: "Health" },
 ];

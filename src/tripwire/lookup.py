@@ -28,6 +28,16 @@ from tripwire.config import Caps, Config, normalize_name
 from tripwire.settings import CACHE_DIR, DB_PATH
 
 LOOKUP_USD = 0.02
+PROGRESS = False  # --progress: one JSON line per step on stderr (the lookup worker shows them)
+
+
+def step(label: str) -> None:
+    if PROGRESS:
+        import sys
+
+        print(json.dumps({"step": label}), file=sys.stderr, flush=True)
+
+
 CACHE_DAYS = 7
 CACHE = CACHE_DIR / "lookups"
 TYPE_WORDS = {
@@ -112,15 +122,19 @@ def _plain_fit(reason: str) -> str:
 # -- resolve -------------------------------------------------------------------------------------
 
 
-def _cache_path(cfg: Config, query: str, domain: str | None):
+def _cache_path(cfg: Config, query: str, domain: str | None, public: bool = False):
+    # public lookups have their own cache: a private run's answer is never served to the public
+    mode = "|public" if public else ""
     key = hashlib.sha256(
-        f"{cfg.name}|{normalize_name(query)}|{(domain or '').lower()}".encode()
+        f"{cfg.name}|{normalize_name(query)}|{(domain or '').lower()}{mode}".encode()
     ).hexdigest()[:24]
     return CACHE / cfg.name / f"{key}.json"
 
 
-def from_cache(cfg: Config, query: str, domain: str | None, today: date) -> LookupResult | None:
-    path = _cache_path(cfg, query, domain)
+def from_cache(
+    cfg: Config, query: str, domain: str | None, today: date, public: bool = False
+) -> LookupResult | None:
+    path = _cache_path(cfg, query, domain, public)
     if not path.exists():
         return None
     data = json.loads(path.read_text())
@@ -132,9 +146,9 @@ def from_cache(cfg: Config, query: str, domain: str | None, today: date) -> Look
     return res
 
 
-def to_cache(cfg: Config, res: LookupResult, domain: str | None) -> None:
+def to_cache(cfg: Config, res: LookupResult, domain: str | None, public: bool = False) -> None:
     """Keyed by what was asked (name + the --domain given), not by what was resolved."""
-    path = _cache_path(cfg, res.query, domain)
+    path = _cache_path(cfg, res.query, domain, public)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(res.to_json())
 
@@ -325,13 +339,18 @@ def _finish(cfg: Config, res: LookupResult, sc: dict, config_name: str, firm_typ
         res.reasons.append(f"Strongest signal: {top.type.lower()}, {top.text[:120]} ({top.date}).")
 
 
-def lookup(cfg: Config, query: str, domain: str | None = None, fresh: bool = False) -> LookupResult:
+def lookup(
+    cfg: Config, query: str, domain: str | None = None, fresh: bool = False, public: bool = False
+) -> LookupResult:
+    """public=True is the website's lookup: the config's exclude list is not applied (an excluded
+    firm is scored like any other, and nothing says why it might be special)."""
     t0 = time.monotonic()
     today = datetime.now(UTC).date()
     if not fresh:
-        hit = from_cache(cfg, query, domain, today)
+        hit = from_cache(cfg, query, domain, today, public)
         if hit:
             return hit
+    step("Checking the tracked list")
     found = in_universe(cfg, query, domain)
     if found:
         con = db.connect(DB_PATH)
@@ -348,13 +367,16 @@ def lookup(cfg: Config, query: str, domain: str | None = None, fresh: bool = Fal
         us = None if not sc["hq_state"] else sc["hq_state"] in set(STATES.values()) | {"DC"}
         _finish(cfg, res, sc, cfg.name, sc["company_type"], us)
     else:
-        res = live(cfg, query, domain, today)
+        res = live(cfg, query, domain, today, public)
     res.seconds = round(time.monotonic() - t0, 1)
-    to_cache(cfg, res, domain)
+    to_cache(cfg, res, domain, public)
+    step("Done")
     return res
 
 
-def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResult:
+def live(
+    cfg: Config, query: str, domain: str | None, today: date, public: bool = False
+) -> LookupResult:
     from tripwire.dbt_runner import run_dbt
     from tripwire.geo import STATES
     from tripwire.llm.classify_firms import classify
@@ -373,6 +395,7 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
     robots = Robots(ctx.http)
     missing: list[str] = []
 
+    step("Checking SEC filings")
     sec = sec_entity(ctx.http, query)
     name = sec["name"] if sec else query
     from tripwire.sources.edgar_universe import is_excluded
@@ -380,13 +403,14 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
     tickers = (sec or {}).get("tickers") or [None]
     probes = [Company(name=n, source="edgar", cik=(sec or {}).get("cik"), ticker=t)
               for n in {query, name} for t in tickers]  # fmt: skip
-    if any(is_excluded(p, cfg.universe.exclude) for p in probes):
+    if not public and any(is_excluded(p, cfg.universe.exclude) for p in probes):
         return LookupResult(query, name, domain, (sec or {}).get("cik"), (sec or {}).get("state"), None,
                             False, "NOT A FIT",
                             ["On this config's exclude list (an existing customer or do-not-contact)."],
                             as_of=today.isoformat())  # fmt: skip
     if not sec:
         missing.append("SEC: no filer by this name, so no 8-K or Form D history by CIK")
+    step("Finding the website")
     domain = (domain or (sec or {}).get("website") or "").lower() or None
     said = homepage(ctx.http, robots, domain) if domain else ""
     if not domain:
@@ -402,6 +426,7 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
     if said:
         facts.append(f"Own website says: {said}")
     firm_type, label = None, None
+    step("Classifying the firm")
     try:
         label = (
             classify(ctx.llm, ["\n".join(facts)], bucket="discovery_haiku")[0] if ctx.llm else None
@@ -436,18 +461,21 @@ def live(cfg: Config, query: str, domain: str | None, today: date) -> LookupResu
             con.execute(f"delete from bronze.{t} where config_name = ?", [scratch.name])
     finally:
         con.close()
+    step("Reading the careers board")
     try:
         hr = step_hiring(ctx, [c])[0]
         if hr.status != "checked":
             missing.append(f"hiring: {hr.reason or hr.status}")
     except SpendCapExceeded:
         missing.append("hiring: the per-lookup Claude cap was reached")
+    step("Reading filings and news")
     try:
         step_events(ctx, [c])
         for k, n in ctx.event_errors.items():
             missing.append(f"news / filings: {k} ({n})")
     except SpendCapExceeded:
         missing.append("news / filings: the per-lookup Claude cap was reached")
+    step("Scoring")
     run_dbt("run", scratch.name, select="stg_companies stg_events stg_event_signals stg_job_postings "
             "stg_hiring_checks account_fit account_signals account_signal_points account_timing "
             "account_scores account_explanations")  # fmt: skip

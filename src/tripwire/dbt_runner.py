@@ -15,7 +15,7 @@ class DbtFailed(RuntimeError):
 def run_dbt(
     command: str, config_name: str, *, select: str | None = None, extra_vars: dict | None = None
 ) -> list[tuple[str, str]]:
-    """Run a dbt command (`build`, `run`, `test`, `seed`). Returns [(node_name, status)]."""
+    """Run a dbt command (`build`, `run`, `test`, `seed`, `parse`). Returns [(node_name, status)]."""
     from dbt.cli.main import dbtRunner  # imported lazily: dbt is slow to import
 
     os.environ["TRIPWIRE_DB"] = str(DB_PATH)
@@ -37,6 +37,10 @@ def run_dbt(
     res = dbtRunner().invoke(args)
     if res.exception:
         raise DbtFailed(f"dbt {command} crashed: {res.exception}")
+    if command == "parse":  # returns the manifest, not node results
+        if not res.success:
+            raise DbtFailed("dbt parse failed: see dbt/logs/dbt.log")
+        return []
     results = [(r.node.name, str(r.status)) for r in (res.result or [])]
     if not res.success:
         bad = [f"{n} ({s})" for n, s in results if s not in ("success", "pass")]

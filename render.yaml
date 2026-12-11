@@ -1,0 +1,28 @@
+# Render blueprint for the live lookup worker (free instance). Secrets are set in the Render
+# dashboard (sync: false), never here.
+services:
+  - type: web
+    name: tripwire-lookup
+    runtime: docker
+    plan: free
+    dockerfilePath: ./worker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: WORKER_TOKEN
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SEC_USER_AGENT_EMAIL
+        sync: false
+      - key: TRIPWIRE_PRIVATE_CONFIG
+        sync: false
+      - key: TRIPWIRE_CONFIG_B64
+        sync: false
+      - key: TRIPWIRE_SEED_B64
+        sync: false

@@ -113,3 +113,59 @@ def test_sponsor_funds_are_found_by_the_sponsors_office_address():
         Http(), ("111 EAST SEGO LILY DRIVE", "84070"), date(2026, 12, 8), 90
     )
     assert [f[0] for f in found] == ["1"]  # same building and ZIP; not 112, not another ZIP
+
+
+def _stub_live(monkeypatch, tmp_path):
+    """A live lookup that stops right after the exclude check (so no network)."""
+    import tripwire.pipeline as pl
+    import tripwire.robots as rb
+
+    class Ctx:
+        def __init__(self, cfg, **kw):
+            self.http, self.llm, self.spend = None, None, None
+
+    class Passed(Exception):
+        pass
+
+    monkeypatch.setattr(pl, "RunContext", Ctx)
+    monkeypatch.setattr(rb, "Robots", lambda http: None)
+    monkeypatch.setattr(lk, "sec_entity", lambda http, q: {"name": "Acme Partners Realty", "cik": "1",
+                        "tickers": ["ACME"], "state": "IL"})  # fmt: skip
+    monkeypatch.setattr(lk, "homepage", lambda *a: (_ for _ in ()).throw(Passed()))
+    monkeypatch.setattr(lk, "CACHE", tmp_path)
+    return Passed
+
+
+def test_private_lookup_applies_the_exclude_list(monkeypatch, tmp_path):
+    from tripwire.config import Exclusion
+
+    _stub_live(monkeypatch, tmp_path)
+    cfg = CFG.model_copy(deep=True)
+    cfg.universe.exclude = [Exclusion(name="Acme Partners")]
+    r = lk.live(cfg, "Acme Partners Realty", None, date.today())
+    assert r.verdict == "NOT A FIT" and "exclude list" in r.reasons[0]
+
+
+def test_public_lookup_scores_an_excluded_firm_like_any_other(monkeypatch, tmp_path):
+    import pytest
+
+    from tripwire.config import Exclusion
+
+    passed = _stub_live(monkeypatch, tmp_path)
+    cfg = CFG.model_copy(deep=True)
+    cfg.universe.exclude = [Exclusion(name="Acme Partners")]
+    with pytest.raises(passed):  # went on past the exclude check to read the website
+        lk.live(cfg, "Acme Partners Realty", "acme.com", date.today(), public=True)
+
+
+def test_public_and_private_lookups_never_share_a_cache_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr(lk, "CACHE", tmp_path)
+    lk.to_cache(CFG, result(verdict="NOT A FIT", reasons=["On this config's exclude list."]), None)
+    assert lk.from_cache(CFG, "Acme Harbor", None, date.today(), public=True) is None
+    assert lk.from_cache(CFG, "Acme Harbor", None, date.today()) is not None
+
+
+def test_progress_lines_are_json_on_stderr(capsys, monkeypatch):
+    monkeypatch.setattr(lk, "PROGRESS", True)
+    lk.step("Scoring")
+    assert json.loads(capsys.readouterr().err) == {"step": "Scoring"}

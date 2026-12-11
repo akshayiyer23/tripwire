@@ -63,6 +63,12 @@ jobs:
       - name: Refresh SEC filings and job boards (Claude cap $0.10)
         run: uv run tripwire run --config "$TRIPWIRE_PRIVATE_CONFIG" --claude-cap 0.10
 
+      # Lookups the website queued for this run (only when live lookups are switched to the daily
+      # queue). Public mode, never Apollo; a failure here never blocks publishing.
+      - name: Run lookups queued from the site
+        continue-on-error: true
+        run: uv run tripwire lookups:run-daily --limit 10
+
       - name: Changes since yesterday
         run: uv run tripwire changes --config "$TRIPWIRE_PRIVATE_CONFIG"
 

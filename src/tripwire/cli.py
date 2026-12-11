@@ -424,15 +424,29 @@ def lookup(
     config: str = ConfigOpt,
     as_json: bool = typer.Option(False, "--json", help="Machine-readable output"),
     fresh: bool = typer.Option(False, help="Ignore a cached result (cached for 7 days)"),
+    public: bool = typer.Option(
+        False, help="The website's lookup: don't apply the exclude list or mention it"
+    ),
+    progress: bool = typer.Option(False, help="Print each step as a JSON line on stderr"),
 ) -> None:
     """Any company in, a verdict out: PURSUE NOW / WATCH / NOT A FIT. Never uses Apollo."""
     from tripwire import lookup as lk
 
-    r = lk.lookup(load_config(config), company, domain, fresh)
+    lk.PROGRESS = progress
+    r = lk.lookup(load_config(config), company, domain, fresh, public)
     if as_json:
         print(r.to_json())
     else:
         console.print(lk.render(r), highlight=False)
+
+
+@app.command(name="lookups:run-daily")
+def lookups_run_daily(limit: int = typer.Option(10, help="At most this many per run")) -> None:
+    """Run the website's lookups queued for the daily job (public mode, never Apollo)."""
+    from tripwire.lookup_jobs import run_daily_queue
+
+    done, failed = run_daily_queue(limit)
+    console.print(f"Queued lookups: {done} done, {failed} failed.")
 
 
 @app.command(name="discover:reset")

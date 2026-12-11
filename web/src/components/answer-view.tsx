@@ -46,6 +46,14 @@ export function AnswerView({ answer }: { answer: Answer }) {
           ))}
         </div>
       ) : null}
+      {answer.lookup ? (
+        <Link
+          href={`/lookup?name=${encodeURIComponent(answer.lookup)}`}
+          className="inline-flex h-9 items-center rounded-md bg-accent-strong px-3 text-sm font-medium text-white transition-opacity duration-150 hover:opacity-90"
+        >
+          Look up {answer.lookup} live
+        </Link>
+      ) : null}
       <p className="text-[11px] text-faint">
         Answered from tripwire data published <span className="num">{answer.published_at.slice(0, 16).replace("T", " ")} UTC</span>. Every fact links to its source.
       </p>

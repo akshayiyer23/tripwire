@@ -46,13 +46,15 @@ class PublishPrivacyError(RuntimeError):
     pass
 
 
-def check_public(tables: dict[str, list[dict]], secrets: list[str]) -> None:
+def check_public(
+    tables: dict[str, list[dict]], secrets: list[str], allow: frozenset[str] = frozenset()
+) -> None:
     """Refuse a public payload with a people / draft / label column, a secret string anywhere
     (the private config's name, draft openers), or a LinkedIn link."""
     blob_parts = []
     for table, rows in tables.items():
         for row in rows[:1]:
-            bad = [k for k in row if FORBIDDEN_KEYS.search(k)]
+            bad = [k for k in row if FORBIDDEN_KEYS.search(k) and k not in allow]
             if bad:
                 raise PublishPrivacyError(f"public table {table} has private columns: {bad}")
         blob_parts.append(json.dumps(rows, default=str).lower())

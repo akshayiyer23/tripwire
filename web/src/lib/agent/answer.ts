@@ -16,6 +16,7 @@ export type Answer = {
   cards: Card[];
   dropped: number; // facts removed for citing nothing the tools returned
   published_at: string;
+  lookup?: string | null; // a firm the visitor can look up live (offered by start_lookup)
 };
 
 type Raw = { kind?: unknown; summary?: unknown; facts?: unknown; firm_ids?: unknown };
@@ -38,6 +39,14 @@ function source(d: Dataset, id: string): Source | null {
   if (s) return { id, url: s.source_url, date: s.signal_date, label: host(s.source_url) };
   const f = d.firms.find((x) => x.id === id);
   if (f) return { id, url: `/firm/${f.id}`, date: d.publishedAt.slice(0, 10), label: "tripwire score" };
+  if (id.startsWith("lookup:")) {
+    const [, lid, n] = id.split(":");
+    const l = d.lookups?.find((x) => x.id === lid);
+    if (!l) return null;
+    const sig = n !== undefined ? l.result.signals[Number(n)] : undefined;
+    if (n !== undefined) return sig ? { id, url: sig.url, date: sig.date || l.result.as_of, label: host(sig.url) } : null;
+    return { id, url: `/lookup?id=${l.id}`, date: l.result.as_of, label: "live lookup" };
+  }
   if (id.startsWith("change:")) {
     const c = d.changes.find((x) => `change:${x.id}` === id);
     if (c) return { id, url: c.firm_id ? `/firm/${c.firm_id}` : "/dashboard#feed", date: c.day, label: "daily run" };

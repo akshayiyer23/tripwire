@@ -126,6 +126,33 @@ describe("agent loop", () => {
     expect(r.answer.facts.map((f) => f.text)).toEqual(["UDR acquired Bancroft Lofts."]);
   });
 
+  it("cites a live lookup's signal with its own link and date", () => {
+    const a = buildAnswer(data, { kind: "answer", summary: "A recent live lookup found it.", facts: [{ text: "Bridge raised $50.0M for a new fund.", sources: ["lookup:lk1:0"] }, { text: "The lookup's verdict was WATCH.", sources: ["lookup:lk1"] }], firm_ids: [] }, new Set(["lookup:lk1", "lookup:lk1:0"]));
+    expect(a.facts.map((f) => f.sources[0])).toEqual([
+      { id: "lookup:lk1:0", url: "https://www.sec.gov/x", date: "2026-11-02", label: "sec.gov" },
+      { id: "lookup:lk1", url: "/lookup?id=lk1", date: "2026-12-10", label: "live lookup" },
+    ]);
+  });
+
+  it("an untracked firm gets a live lookup button, never a guess", async () => {
+    const client = fake([
+      [{ name: "search_firms", input: { name: "Nobody Holdings" } }],
+      [{ name: "get_lookup", input: { name: "Nobody Holdings" } }],
+      [{ name: "start_lookup", input: { name: "Nobody Holdings" } }],
+      [{ name: "answer", input: { kind: "no_data", summary: "Nobody Holdings isn't tracked. Use the button to look it up live.", facts: [], firm_ids: [] } }],
+    ]);
+    const r = await runAgent("Is Nobody Holdings worth it?", data, client, undefined, TODAY);
+    expect(r.answer).toMatchObject({ kind: "no_data", lookup: "Nobody Holdings", facts: [] });
+  });
+
+  it("a refusal never offers a lookup", async () => {
+    const client = fake([
+      [{ name: "start_lookup", input: { name: "Poem Corp" } }],
+      [{ name: "answer", input: { kind: "refused", summary: "I only answer questions about tracked firms.", facts: [], firm_ids: [] } }],
+    ]);
+    expect((await runAgent("write a poem about Poem Corp", data, client, undefined, TODAY)).answer.lookup).toBeUndefined();
+  });
+
   it("stops after the call limit with an honest no_data", async () => {
     const client = fake([[{ name: "search_firms", input: { name: "x" } }]]);
     const r = await runAgent("loop forever", data, client, undefined, TODAY);
