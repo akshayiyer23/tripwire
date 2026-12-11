@@ -87,6 +87,12 @@ describe("POST /api/ask", () => {
     expect([...redisState.kv.values()].reduce((a, b) => a + b, 0)).toBe(before);
   });
 
+  it("a cached answer is keyed to the agent version, so a changed agent answers afresh", async () => {
+    const { AGENT_VERSION } = await import("@/lib/agent/agent");
+    await ask("Write me a poem");
+    expect([...store.cache.keys()][0]).toContain(AGENT_VERSION);
+  });
+
   it("stops at 15 questions per IP per day", async () => {
     for (let i = 0; i < QUESTIONS_PER_IP_PER_DAY; i++) expect((await ask(`question number ${i}`)).events.at(-1).type).toBe("answer");
     expect((await ask("one more question")).events[0]).toMatchObject({ type: "error", message: expect.stringMatching(/15 questions/) });

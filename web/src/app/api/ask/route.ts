@@ -4,7 +4,7 @@
 //   {"type":"error","message":"…"}                    limits, bad input, or a failure
 // Order of checks: input, answer cache (free, doesn't count), per-IP daily limit, global daily
 // budget, then the agent. Only an HMAC of the IP is stored.
-import { anthropic, runAgent } from "@/lib/agent/agent";
+import { AGENT_VERSION, anthropic, runAgent } from "@/lib/agent/agent";
 import { admit, clientIp, ipHash, refund, spend, upstash } from "@/lib/agent/limits";
 import { cachedAnswer, logQuestion, questionHash, saveAnswer } from "@/lib/agent/store";
 import { getAgentDataset } from "@/lib/data";
@@ -32,7 +32,8 @@ export async function POST(request: Request) {
   // recent live lookups too, so the agent can answer about a firm someone looked up this week
   const [published, lookups] = await Promise.all([getAgentDataset(), recentLookups().catch(() => [])]);
   const data = { ...published, lookups: lookups.flatMap((l) => (l.result ? [{ id: l.id, query: l.query, created_at: l.created_at, result: l.result }] : [])) };
-  const hash = questionHash(question, data.publishId);
+  const newestLookup = data.lookups.reduce((m, l) => (l.created_at > m ? `${l.created_at}|${l.id}` : m), "");
+  const hash = questionHash(question, `${data.publishId}|${AGENT_VERSION}|${newestLookup}`);
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({

@@ -84,6 +84,12 @@ describe("runTool", () => {
     const r = runTool(data, "get_firm", { firm_id: "udr-a7dea8" }, TODAY);
     expect(r.ids).toEqual(expect.arrayContaining(["udr-a7dea8", "s3"]));
   });
+  it("get_lookup matches the name asked to the firm's full legal name, both ways", () => {
+    const legal = { ...data, lookups: [{ ...data.lookups![0], query: "BRIDGE INVESTMENT GROUP HOLDINGS INC" }] };
+    expect(runTool(legal, "get_lookup", { name: "Bridge Investment Group" }).result).toMatchObject({ found: true });
+    expect(runTool(data, "get_lookup", { name: "Bridge Investment Group Holdings Inc." }).result).toMatchObject({ found: true });
+    expect(runTool(data, "get_lookup", { name: "Stockbridge" }).result).toMatchObject({ found: false });
+  });
   it("start_lookup only offers a lookup; it runs nothing", () => {
     expect(runTool(data, "start_lookup", { name: "Bridge Investment Group" }).result).toMatchObject({ offered: true, name: "Bridge Investment Group" });
   });

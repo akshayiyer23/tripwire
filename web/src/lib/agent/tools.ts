@@ -15,6 +15,7 @@ export type CachedLookup = {
     name: string; verdict: string; score: number | null; display_score: number | null; tier: string | null;
     rank_today: number | null; out_of: number | null; reasons: string[]; as_of: string; hq_state: string | null;
     firm_type: string | null; signals: { type: string; text: string; amount: string; date: string; url: string; points: number }[];
+    could_not_check?: string[];
   };
 };
 
@@ -352,6 +353,7 @@ export function getLookup(d: Dataset, input: unknown) {
     name: r.name, verdict: r.verdict, score: r.display_score, tier: r.tier, rank_today: r.rank_today, out_of: r.out_of,
     hq_state: r.hq_state, firm_type: r.firm_type, as_of: r.as_of, reasons: r.reasons,
     note: "A live lookup, scored the same way as tracked firms but not on the tracked list.",
+    could_not_check: (r.could_not_check ?? []).slice(0, 5), // say what's missing (e.g. hiring) when it matters
     signals: r.signals.slice(0, 8).map((x, i) => ({ signal_id: `lookup:${hit.id}:${i}`, type: x.type, date: x.date, headline: x.text, amount: x.amount || undefined })),
   };
 }

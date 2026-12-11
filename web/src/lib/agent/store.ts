@@ -15,10 +15,12 @@ function admin() {
   return createClient(projectUrl(process.env.NEXT_PUBLIC_SUPABASE_URL), key, { auth: { persistSession: false } });
 }
 
-/** Same question, same published data -> same cache entry ("What's up at UDR?" == "what's up at udr"). */
-export function questionHash(question: string, publishId: string): string {
+/** Same question, same data, same agent -> same cache entry ("What's up at UDR?" == "what's up at
+ *  udr"). `version` covers everything an answer depends on: the published data, the agent's prompt
+ *  and tools, and the newest live lookup (a new lookup can answer a question that had no data). */
+export function questionHash(question: string, version: string): string {
   const q = question.toLowerCase().replace(/[^a-z0-9$%]+/g, " ").trim();
-  return createHash("sha256").update(`${publishId}|${q}`).digest("hex");
+  return createHash("sha256").update(`${version}|${q}`).digest("hex");
 }
 
 export type Stored = { id: string; question: string; answer: Answer; created_at: string };
