@@ -5,17 +5,9 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Answer } from "@/lib/agent/answer";
 import { AnswerView } from "@/components/answer-view";
+import { EXAMPLES } from "@/lib/examples";
 
 type Turn = { question: string; steps: string[]; answer?: Answer; id?: string; error?: string; done: boolean };
-
-export const EXAMPLES = [
-  "What's happening at Prologis?",
-  "Which firms are hiring AI or data teams?",
-  "New funds raised in the last 30 days",
-  "Texas multifamily firms with a new CIO",
-  "New firms discovered this week",
-  "Compare UDR and Welltower",
-];
 
 type AskProps = {
   endpoint?: string;

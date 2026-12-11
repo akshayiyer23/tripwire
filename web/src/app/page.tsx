@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { getFirms, getSiteFacts } from "@/lib/data";
+import { EXAMPLES } from "@/lib/examples";
 import { TYPE_LABEL } from "@/lib/format";
 import { ScoreBar, SectionTitle, StatTile, TierBadge } from "@/components/ui";
 
@@ -10,15 +11,6 @@ import firmLight from "../../public/screens/firm-light.png";
 
 // The firm in the screenshots (retake them with ?theme=light|dark when the page changes).
 const SCREENSHOT_FIRM = "prologis-ecd761";
-
-const EXAMPLES = [
-  "What's happening at Prologis?",
-  "Which firms are hiring AI or data teams?",
-  "New funds raised in the last 30 days",
-  "Texas multifamily firms with a new CIO",
-  "New firms discovered this week",
-  "Is Bridge Investment Group worth pursuing?",
-];
 
 export default async function Home() {
   const [firms, facts] = await Promise.all([getFirms(), getSiteFacts()]);
