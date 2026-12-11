@@ -83,10 +83,16 @@ def refresh_snapshot() -> None:
 
 
 def warm_dbt() -> None:
-    """Parse the dbt project once with the lookup's vars, so each lookup reuses the parse."""
-    from tripwire.dbt_runner import run_dbt
-
-    run_dbt("parse", f"{os.environ['TRIPWIRE_PRIVATE_CONFIG']}__lookup")
+    """Parse the dbt project once with the lookup's vars, so each lookup reuses the parse. In a
+    subprocess: importing dbt in the server would keep ~70 MB of it loaded for good."""
+    code = "import sys; from tripwire.dbt_runner import run_dbt; run_dbt('parse', sys.argv[1])"
+    name = f"{os.environ['TRIPWIRE_PRIVATE_CONFIG']}__lookup"
+    subprocess.run(
+        [sys.executable, "-c", code, name],
+        check=True,
+        env={**os.environ, **LOOKUP_ENV},
+        timeout=600,
+    )
 
 
 def boot() -> None:
@@ -213,6 +219,19 @@ def memory_mb() -> dict:
             out[name] = round(int(raw) / 1_048_576) if raw.isdigit() else raw
         except OSError:
             pass
+    # the container total includes file cache the kernel drops under pressure; anon is what counts
+    try:
+        stat = dict(
+            line.split() for line in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines()
+        )
+        out["anon_mb"] = round(int(stat["anon"]) / 1_048_576)
+        out["file_cache_mb"] = round(int(stat["file"]) / 1_048_576)
+        events = dict(
+            line.split() for line in Path("/sys/fs/cgroup/memory.events").read_text().splitlines()
+        )
+        out["oom_kills"] = int(events.get("oom_kill", 0))
+    except (OSError, KeyError, ValueError):
+        pass
     return out
 
 
