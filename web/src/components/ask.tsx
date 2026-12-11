@@ -17,7 +17,26 @@ export const EXAMPLES = [
   "Compare UDR and Welltower",
 ];
 
-export function Ask() {
+type AskProps = {
+  endpoint?: string;
+  title?: string;
+  intro?: string;
+  examples?: string[];
+  share?: boolean; // share links: public Ask only (room answers are never stored)
+  readQuery?: boolean; // /ask?q=... asks right away
+  embedded?: boolean; // inside another page: an h2, not the page's h1
+};
+
+export function Ask({
+  endpoint = "/api/ask",
+  title = "Ask tripwire",
+  intro = "Answers come only from tripwire's data, and every fact links to its source. Companies only, never people.",
+  examples = EXAMPLES,
+  share = true,
+  readQuery = true,
+  embedded = false,
+}: AskProps = {}) {
+  const Heading = embedded ? "h2" : "h1";
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const busy = turns.some((t) => !t.done);
@@ -30,7 +49,7 @@ export function Ask() {
     setTurns((old) => [...old, { question: q, steps: [], done: false }]);
     const update = (fn: (t: Turn) => Turn) => setTurns((old) => old.map((t, i) => (i === old.length - 1 ? fn(t) : t)));
     try {
-      const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q }) });
+      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q }) });
       if (!res.body) throw new Error("no response");
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -59,16 +78,16 @@ export function Ask() {
   // page itself stays static
   useEffect(() => {
     const q = new URLSearchParams(location.search).get("q");
-    if (q && !asked.current) {
+    if (readQuery && q && !asked.current) {
       asked.current = true;
       void ask(q);
     }
   });
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <h1 className="text-2xl font-semibold tracking-tight">Ask tripwire</h1>
-      <p className="mt-1 text-sm text-muted">Answers come only from tripwire&apos;s data, and every fact links to its source. Companies only, never people.</p>
+    <div className={embedded ? "" : "mx-auto max-w-3xl"}>
+      <Heading className={`${embedded ? "text-lg" : "text-2xl"} font-semibold tracking-tight`}>{title}</Heading>
+      <p className="mt-1 text-sm text-muted">{intro}</p>
 
       <div className="mt-6 space-y-8" aria-live="polite">
         {turns.map((t, i) => (
@@ -88,7 +107,7 @@ export function Ask() {
             {t.answer ? (
               <>
                 <AnswerView answer={t.answer} />
-                {t.id ? (
+                {share && t.id ? (
                   <button
                     type="button"
                     onClick={() => navigator.clipboard?.writeText(`${location.origin}/ask/${t.id}`)}
@@ -104,7 +123,7 @@ export function Ask() {
       </div>
 
       <form
-        className="sticky bottom-4 mt-8"
+        className={embedded ? "mt-4" : "sticky bottom-4 mt-8"}
         onSubmit={(e) => {
           e.preventDefault();
           void ask(text);
@@ -127,7 +146,7 @@ export function Ask() {
         </div>
         {!turns.length ? (
           <div className="mt-3 flex flex-wrap gap-2">
-            {EXAMPLES.map((q) => (
+            {examples.map((q) => (
               <button key={q} type="button" onClick={() => void ask(q)} className="cursor-pointer rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-muted transition-colors duration-150 hover:border-accent hover:text-text">
                 {q}
               </button>
