@@ -318,10 +318,74 @@ def sec_entity(http, query: str) -> dict | None:
     return None
 
 
-def find_domain(http, robots, name: str) -> tuple[str | None, str]:
-    """Free autocomplete, then the site itself must name the firm. (domain, what its homepage says)."""
+_RE_WORDS = re.compile(
+    r"real estate|realty|propert|apartment|residential|commercial|industrial|multifamily|"
+    r"investment|investor|development|land|homes|communities|reit",
+    re.I,
+)
+
+
+def _title(html: str) -> str:
+    m = re.search(r"<title[^>]*>(.*?)</title>", html or "", re.S | re.I)
+    return " ".join(m.group(1).split()) if m else ""
+
+
+def name_domains(name: str) -> list[str]:
+    """Free guesses from the name itself: all its words joined ('Acme Realty Partners' ->
+    acmerealtypartners.com) and, for 3+ words, its initials (lpc.com). Never one word alone:
+    'lincoln.com' is a car maker."""
+    words = [w for w in normalize_name(name).split() if w not in ("the", "st")] or normalize_name(
+        name
+    ).split()
+    raw = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", name) if w.lower() not in ("the",)]
+    out = []
+    if len(words) >= 2:
+        out.append("".join(words) + ".com")
+    if len(raw) >= 3:
+        out.append("".join(w[0] for w in raw) + ".com")
+    return list(dict.fromkeys(out))
+
+
+def site_names_firm(name: str, title: str) -> bool:
+    """A guessed site is the firm's only if its page title has the firm's distinctive words (every
+    word that isn't generic) and reads like real estate."""
+    from tripwire.sources.domains import GENERIC_WORDS
+
+    words = [w for w in normalize_name(name).split() if w not in GENERIC_WORDS and len(w) > 2]
+    t = title.lower()
+    return bool(words) and all(w in t for w in words) and bool(_RE_WORDS.search(title))
+
+
+def find_domain(http, robots, name: str, sec: dict | None = None) -> tuple[str | None, str]:
+    """The firm's website from free sources, in order: (1) its own 8-K filings (only for the
+    firm's own SEC entity); (2) its name as a .com, kept only if the page title names the firm and
+    reads like real estate; (3) a free company autocomplete, kept only if the site names the firm.
+    (domain, what its homepage says)."""
     from tripwire.discovery import AUTOCOMPLETE
     from tripwire.html_text import html_to_text
+    from tripwire.sources.domains import choose_domain, domains_from_8ks
+
+    if sec and sec.get("match") == "exact" and sec.get("cik"):
+        try:
+            hit = choose_domain(sec.get("name") or name, (sec.get("tickers") or [None])[0],
+                                domains_from_8ks(http, sec["cik"]), [])  # fmt: skip
+        except Exception:
+            hit = None
+        if hit:
+            return hit.domain, homepage(http, robots, hit.domain)
+
+    for d in name_domains(name):
+        if not robots.allowed(f"https://{d}/"):
+            continue
+        try:
+            page = http.get(f"https://{d}/", source="pages", ttl_hours=24 * 30)
+        except Exception:
+            continue
+        if page.ok and site_names_firm(name, _title(page.text)):
+            host = (re.sub(r"^https?://", "", page.url or "").split("/")[0] or d).removeprefix(
+                "www."
+            )
+            return host, " ".join(html_to_text(page.text, f"https://{d}/")[0].split())[:300]
 
     try:
         r = http.get(AUTOCOMPLETE, source="pages", ttl_hours=24 * 30, params={"query": name})
@@ -515,7 +579,7 @@ def live(
     domain = (domain or (sec or {}).get("website") or "").lower() or None
     said = homepage(ctx.http, robots, domain) if domain else ""
     if not domain:
-        domain, said = find_domain(ctx.http, robots, query)
+        domain, said = find_domain(ctx.http, robots, query, sec)
     if not domain:
         missing.append("domain: not found for free, so no careers page or newsroom")
     state = (sec or {}).get("state")

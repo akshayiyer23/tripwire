@@ -310,3 +310,52 @@ def test_a_public_firms_news_counts_as_covered_by_its_8ks():
     public = Company(name="Acme REIT", source="edgar", cik="0000000001", domain="acme.com")
     col.run([public])
     assert col.newsroom[public.key] == "covered_by_8k"  # not "failed": its press releases are 8-Ks
+
+
+# -- website finder ---------------------------------------------------------------------------------
+
+
+def test_name_guesses_never_use_one_word_alone():
+    assert lk.name_domains("Acme Property Company") == ["acmeproperty.com", "apc.com"]
+    assert lk.name_domains("Greystar") == []  # "lincoln.com"-style single words are never guessed
+
+
+def test_a_guessed_site_counts_only_if_its_title_names_the_firm_and_reads_like_real_estate():
+    assert lk.site_names_firm("Acme Property Company", "Commercial Real Estate Services | Acme")
+    assert not lk.site_names_firm(
+        "Acme Property Company", "Acme: luxury SUVs and sedans"
+    )  # same word, cars
+    assert not lk.site_names_firm("Acme Property Company", "")  # a parked domain
+    assert not lk.site_names_firm("Acme Property Company", "Industrial real estate | Bolt Partners")
+
+
+class FakePages:
+    def __init__(self, pages):
+        self.pages = pages
+
+    def get(self, url, **kw):
+        body = self.pages.get(url.rstrip("/").removeprefix("https://"))
+        return Response(200 if body is not None else 404, body or "", url, False)
+
+
+def test_finder_uses_the_firms_own_8ks_only_for_its_exact_sec_entity(monkeypatch):
+    import tripwire.sources.domains as dm
+
+    monkeypatch.setattr(
+        dm, "domains_from_8ks", lambda http, cik: [("acme.com", "https://www.sec.gov/x")]
+    )
+    pages = FakePages({"acme.com": "<title>Acme Realty</title>"})
+    exact = {"match": "exact", "cik": "0000000001", "name": "Acme Realty Corp", "tickers": ["ACME"]}
+    assert lk.find_domain(pages, AllowAll(), "Acme Realty Corp", exact)[0] == "acme.com"
+    sponsor = {**exact, "match": "sponsor"}  # an adviser's 8-Ks (if any) aren't the firm's site
+    assert lk.find_domain(pages, AllowAll(), "Acme Realty Corp", sponsor)[0] is None
+
+
+def test_finder_accepts_initials_when_the_title_confirms_them():
+    pages = FakePages(
+        {
+            "apc.com": "<title>Global Commercial Real Estate | Acme</title>",
+            "acmeproperty.com": "<title></title>",
+        }
+    )
+    assert lk.find_domain(pages, AllowAll(), "Acme Property Company")[0] == "apc.com"
