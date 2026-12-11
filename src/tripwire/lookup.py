@@ -104,7 +104,12 @@ def verdict(*, fit_gate: bool, fit_reason: str, firm_type: str | None, us: bool 
     if us is False:
         return "NOT A FIT", ["Based outside the US."]
     if firm_type in ("cre_broker", "title_or_insurance", "non_cre", "cre_lender") or not fit_gate:
-        kind = TYPE_WORDS.get(firm_type or "", "")
+        # blame the type only when the type is what doesn't fit (a REIT that's too small is a REIT)
+        wrong_type = (
+            firm_type in ("cre_broker", "title_or_insurance", "non_cre", "cre_lender")
+            or not firm_type
+        )
+        kind = TYPE_WORDS.get(firm_type or "", "") if wrong_type else ""
         first = f"It looks like {kind}, not a US real estate owner or investor." if kind else ""
         return "NOT A FIT", [r for r in (first, _plain_fit(fit_reason)) if r][:2]
     if tier in ("A", "B") and has_us_signal:

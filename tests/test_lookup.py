@@ -169,3 +169,10 @@ def test_progress_lines_are_json_on_stderr(capsys, monkeypatch):
     monkeypatch.setattr(lk, "PROGRESS", True)
     lk.step("Scoring")
     assert json.loads(capsys.readouterr().err) == {"step": "Scoring"}
+
+
+def test_a_fitting_type_that_fails_on_size_is_not_blamed_on_its_type():
+    out = v(fit_gate=False, fit_reason="25 employees (outside 100-5000)")
+    assert out[0] == "NOT A FIT" and "looks like" not in " ".join(out[1])
+    assert "25 employees" in " ".join(out[1])
+    assert "looks like a real estate broker" in v(firm_type="cre_broker", fit_gate=False)[1][0]

@@ -359,3 +359,54 @@ def test_finder_accepts_initials_when_the_title_confirms_them():
         }
     )
     assert lk.find_domain(pages, AllowAll(), "Acme Property Company")[0] == "apc.com"
+
+
+def test_a_big_workday_board_is_bounded_and_searched_for_scoring_roles(monkeypatch):
+    monkeypatch.setenv("TRIPWIRE_WORKDAY_MAX_PAGES", "2")
+    full = {
+        "total": 1343,
+        "jobPostings": [
+            {"title": f"Leasing Agent {i}", "externalPath": f"/job/x/{i}"} for i in range(20)
+        ],
+    }
+
+    class Http:
+        def __init__(self):
+            self.bodies = []
+
+        def post(self, url, **kw):
+            self.bodies.append(kw["json_body"])
+            q = kw["json_body"]["searchText"]
+            if q:
+                body = {
+                    "total": 3,
+                    "jobPostings": [{"title": f"Analyst, {q}", "externalPath": f"/job/{q}"}],
+                }
+            else:
+                off = kw["json_body"]["offset"]
+                body = {
+                    **full,
+                    "jobPostings": [
+                        {**j, "externalPath": j["externalPath"] + f"-{off}"}
+                        for j in full["jobPostings"]
+                    ],
+                }
+            return Response(200, json.dumps(body), url, False)
+
+    http = Http()
+    jobs, _ = jb.BoardReader(http, AllowAll()).read(
+        "workday", "https://acme.wd1.myworkdayjobs.com/External"
+    )
+    assert [b["offset"] for b in http.bodies if not b["searchText"]] == [0, 20]  # 2 pages, not 50
+    assert [b["searchText"] for b in http.bodies if b["searchText"]] == list(
+        jb.WORKDAY_SEARCH_WORDS
+    )
+    assert "Analyst, acquisitions" in {j.title for j in jobs} and len(jobs) == 40 + len(
+        jb.WORKDAY_SEARCH_WORDS
+    )
+
+
+def test_the_worker_bounds_workday_for_lookups():
+    from tripwire import worker
+
+    assert worker.LOOKUP_ENV["TRIPWIRE_WORKDAY_MAX_PAGES"] == "12"

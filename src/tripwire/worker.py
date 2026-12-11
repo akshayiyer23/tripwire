@@ -39,6 +39,9 @@ LOOKUP_ENV = {
     "TRIPWIRE_DBT_THREADS": "1",
     "TRIPWIRE_DUCKDB_THREADS": "1",
     "TRIPWIRE_DUCKDB_MEMORY": "256MB",
+    # Workday at ~1 request / 2 s: the newest 240 jobs plus role searches, so a big board fits the
+    # job's time limit (Greystar's 1,343 jobs timed out the whole lookup at 50 pages)
+    "TRIPWIRE_WORKDAY_MAX_PAGES": "12",
 }
 
 

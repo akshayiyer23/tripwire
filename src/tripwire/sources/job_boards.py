@@ -12,6 +12,7 @@ endpoint (robots.txt).
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -37,6 +38,23 @@ LAYER_2 = (
     "sf_rmk",
 )  # fmt: skip
 WORKDAY_MAX_PAGES = 50  # 20 jobs per page: up to 1,000 postings per board
+# The live lookup worker reads fewer pages (TRIPWIRE_WORKDAY_MAX_PAGES): Workday allows ~1 request
+# every 2 s, so 50 pages alone would take 100 s; big boards are searched for scoring roles instead.
+WORKDAY_SEARCH_WORDS = (
+    "acquisitions",
+    "asset management",
+    "investment",
+    "underwriting",
+    "portfolio",
+    "data",
+)
+
+
+def workday_max_pages() -> int:
+    try:
+        return max(1, int(os.environ.get("TRIPWIRE_WORKDAY_MAX_PAGES", WORKDAY_MAX_PAGES)))
+    except ValueError:
+        return WORKDAY_MAX_PAGES
 
 
 class Blocked(Exception):
@@ -291,31 +309,41 @@ class BoardReader:
             else f"https://{host}/{site}"
         )
         jobs: list[Posting] = []
-        total = 0
-        for page in range(WORKDAY_MAX_PAGES):
+        seen: set[str] = set()
+
+        def page(offset: int, search: str = "") -> tuple[int, int] | None:
+            """One page of 20; returns (rows on the page, the board's total) or None on failure."""
             r = self._post(
-                u, {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""}
+                u, {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": search}
             )
             if r.status != 200:
-                return (jobs or None), u
+                return None
             data = r.json()
             batch = data.get("jobPostings") or []
             for j in batch:
-                if not j.get("title"):
+                link = f"{link_base}{j.get('externalPath', '')}"
+                if not j.get("title") or link in seen:
                     continue  # a malformed row on a later page shouldn't sink the whole board
-                jobs.append(
-                    Posting(
-                        j["title"],
-                        f"{link_base}{j.get('externalPath', '')}",
-                        u,
-                        workday_posted_on(j.get("postedOn"), self.today),
-                        j.get("locationsText"),
-                    )
-                )
+                seen.add(link)
+                jobs.append(Posting(j["title"], link, u, workday_posted_on(j.get("postedOn"), self.today),
+                                    j.get("locationsText")))  # fmt: skip
+            return len(batch), data.get("total") or 0
+
+        total = 0
+        for n in range(workday_max_pages()):
+            got = page(n * 20)
+            if got is None:
+                return (jobs or None), u
             # Workday sends the total only with the first page; later pages say 0.
-            total = total or data.get("total") or 0
-            if len(batch) < 20 or len(jobs) >= total:
+            total = total or got[1]
+            if got[0] < 20 or len(jobs) >= total:
                 break
+        # A big board (an operator with 1,000+ property jobs) is read newest-first only so far: also
+        # search it for the kinds of roles that score, so they aren't missed past the last page.
+        if total > len(jobs):
+            for word in WORKDAY_SEARCH_WORDS:
+                if page(0, word) is None:
+                    break
         return jobs, u
 
     def _jobvite(self, slug):
