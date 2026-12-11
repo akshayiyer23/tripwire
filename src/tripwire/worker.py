@@ -55,6 +55,7 @@ class State:
     jobs: queue.Queue[Job] = queue.Queue(maxsize=QUEUE_MAX)
     busy = False
     error: str | None = None
+    last_job: dict | None = None  # seconds, exit code and memory after the latest lookup
 
 
 state = State()
@@ -113,6 +114,7 @@ def command(job: Job) -> list[str]:
 
 
 def run_job(job: Job) -> None:
+    t0 = time.monotonic()
     started = datetime.now(UTC).isoformat()
     steps: list[dict] = []
     update(job.id, status="running", started_at=started, progress=steps)
@@ -134,6 +136,11 @@ def run_job(job: Job) -> None:
         code = proc.wait()
     finally:
         killer.cancel()
+    state.last_job = {
+        "seconds": round(time.monotonic() - t0, 1),
+        "exit": code,
+        "memory": memory_mb(),
+    }
     if code != 0:
         why = "timed out" if code < 0 else f"exit {code}"
         update(job.id, status="failed", error=why)
@@ -188,6 +195,27 @@ def _authorized(header: str | None) -> bool:
     return len(token) >= 32 and hmac.compare_digest(given, token)
 
 
+def memory_mb() -> dict:
+    """The container's memory (cgroup) and the largest lookup subprocess so far, in MB: how close
+    to the free instance's 512 MB the worker really runs. Numbers only."""
+    import resource
+
+    kb = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss  # KB on Linux
+    out: dict = {"children_peak_mb": round(kb / 1024)}
+    files = {
+        "container_now_mb": "/sys/fs/cgroup/memory.current",
+        "container_peak_mb": "/sys/fs/cgroup/memory.peak",
+        "container_limit_mb": "/sys/fs/cgroup/memory.max",
+    }
+    for name, path in files.items():
+        try:
+            raw = Path(path).read_text().strip()
+            out[name] = round(int(raw) / 1_048_576) if raw.isdigit() else raw
+        except OSError:
+            pass
+    return out
+
+
 @app.get("/health")
 def health() -> dict:
     age = round(time.time() - state.snapshot_at) if state.snapshot_at else None
@@ -196,6 +224,8 @@ def health() -> dict:
         "busy": state.busy,
         "queued": state.jobs.qsize(),
         "snapshot_age_s": age,
+        "memory": memory_mb(),
+        "last_job": state.last_job,
     }
 
 

@@ -40,7 +40,10 @@ auth = {"Authorization": f"Bearer {TOKEN}"}
 
 def test_health_needs_no_token_and_shows_no_secrets():
     r = client.get("/health")
-    assert r.status_code == 200 and set(r.json()) == {"status", "busy", "queued", "snapshot_age_s"}
+    body = r.json()
+    assert r.status_code == 200
+    assert set(body) == {"status", "busy", "queued", "snapshot_age_s", "memory", "last_job"}
+    assert "children_peak_mb" in body["memory"]
 
 
 def test_lookups_need_the_token():
