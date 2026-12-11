@@ -27,10 +27,11 @@ export type LookupRow = {
 export type LookupSignal = { type: string; text: string; amount: string; date: string; url: string; points: number }; // = lookup.SignalOut
 export type LookupResult = {
   query: string; name: string; domain: string | null; hq_state: string | null; firm_type: string | null;
-  in_universe: boolean; verdict: "PURSUE NOW" | "WATCH" | "NOT A FIT"; reasons: string[]; score: number | null;
+  in_universe: boolean; verdict: "PURSUE NOW" | "WATCH" | "NOT A FIT" | "LOW CONFIDENCE"; reasons: string[]; score: number | null;
   display_score: number | null; tier: string | null; rank_today: number | null; out_of: number | null;
   signals: LookupSignal[]; hiring_roles: string[]; could_not_check: string[]; as_of: string; seconds: number;
   cost_usd: number; cached: boolean;
+  checks?: Partial<Record<"sec" | "website" | "hiring" | "news", boolean>>; // live lookups only
 };
 
 const CACHE_DAYS = 7;

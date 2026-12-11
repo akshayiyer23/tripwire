@@ -137,7 +137,9 @@ def test_detect_ats_platforms():
     """
     found = dict(detect_ats(html))
     assert found["greenhouse"] == "acmerealty"
-    assert found["workday"] == "https://acme.wd5.myworkdayjobs.com/en-US/AcmeCareers"
+    assert (
+        found["workday"] == "https://acme.wd5.myworkdayjobs.com/AcmeCareers"
+    )  # canonical: no locale
     assert found["adp"] == "7b5a8611-658d-4838-a0b2-5666add6f55d"
 
 

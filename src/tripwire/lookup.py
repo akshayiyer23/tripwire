@@ -19,12 +19,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from tripwire import db
 from tripwire.config import Caps, Config, normalize_name
+from tripwire.geo import STATES
 from tripwire.settings import CACHE_DIR, DB_PATH
 
 LOOKUP_USD = 0.02
@@ -71,7 +74,7 @@ class LookupResult:
     hq_state: str | None
     firm_type: str | None
     in_universe: bool
-    verdict: str  # PURSUE NOW | WATCH | NOT A FIT
+    verdict: str  # PURSUE NOW | WATCH | NOT A FIT | LOW CONFIDENCE
     reasons: list[str]
     score: float | None = None
     display_score: int | None = None
@@ -85,6 +88,8 @@ class LookupResult:
     seconds: float = 0.0
     cost_usd: float = 0.0
     cached: bool = False
+    # live lookups only: which sources were checked (sec, website, hiring, news)
+    checks: dict[str, bool] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
@@ -186,35 +191,130 @@ def same_entity(query: str, entity: str) -> bool:
     return e[: len(q)] == q and all(w in _ENTITY_EXTRA for w in e[len(q) :])
 
 
-def sec_entity(http, query: str) -> dict | None:
-    """{cik, name, sic, sic_text, state, website} from EDGAR's own company search, if any."""
-    r = http.get("https://efts.sec.gov/LATEST/search-index", source="edgar", ttl_hours=24 * 7,
-                 params={"keysTyped": query})  # fmt: skip
-    if not r.ok:
+# Words a sponsor's own entity may add after its name ("Greystar Advisers", "X Real Estate Partners",
+# "X Capital Management"); a fund vehicle's name has one of the _VEHICLE words instead.
+_SPONSOR_WORDS = {"advisers", "advisors", "adviser", "advisor", "management", "managers", "manager",
+                  "partners", "capital", "investments", "investment", "real", "estate", "property",
+                  "residential", "asset", "assets", "companies", "international", "us", "usa", "america",
+                  "americas", "global", "national", "development", "communities"}  # fmt: skip
+_VEHICLE = re.compile(
+    r"\b(fund|funds|investors|coinvest|co|feeder|parallel|offshore|onshore|reit|trust|portfolio|"
+    r"venture|ventures|opportunity|opportunities|credit|income|securities|series|spv|aiv|"
+    r"\d{4}|i{1,3}|iv|v|vi{0,3}|ix|x|xi{0,3})\b"
+)
+# Only legal forms come off a name: "Group", "International" or "Partners" are part of the brand
+# ("Harbor Group International" is not "Harbor Group, Inc.", a different firm).
+_GENERIC_TAIL = {"company", "companies", "co", "inc", "llc", "corp", "corporation", "ltd"}
+
+
+def edgar_name(name: str) -> str:
+    """EDGAR's conformed name without its tags: '... /ADV' (adviser), '/DE/' (state), '(FRPH)' (ticker)."""
+    name = re.sub(r"\s*\([A-Z0-9.\-]{1,8}\)\s*$", "", name.strip())
+    return re.sub(r"(\s*/[A-Z]{2,4}/?)+\s*$", "", name).strip()
+
+
+def match_rank(query: str, entity: str) -> int | None:
+    """How an SEC entity relates to the firm asked about (both normalized):
+    0  the firm itself ('bridge investment group holdings inc')
+    1  the firm's own sponsor / adviser entity ('greystar advisers', 'x real estate partners')
+    2  one of its fund vehicles ('greystar 2021 investors', 'harbor ... securities fund ii')
+    None  not this firm ('notion capital iii' for 'notion': a different firm sharing a word)."""
+    if same_entity(query, entity):
+        return 0
+    q, e = query.split(), entity.split()
+    if not q or e[: len(q)] != q:
         return None
-    q = normalize_name(query)
-    hits = r.json().get("hits", {}).get("hits", [])
-    for h in hits[:5]:
-        name = h["_source"]["entity"]
-        if not same_entity(q, normalize_name(name)):
-            continue
-        cik = str(h["_id"]).zfill(10)
-        s = http.get(
-            f"https://data.sec.gov/submissions/CIK{cik}.json", source="edgar", ttl_hours=24 * 7
-        )
-        if not s.ok:
-            continue
-        j = s.json()
-        recent = (j.get("filings", {}).get("recent", {}).get("filingDate") or [""])[0]
-        if recent and recent < (datetime.now(UTC).date() - timedelta(days=730)).isoformat():
-            continue  # an old shell with the same name
-        biz = (j.get("addresses") or {}).get("business") or {}
-        return {"cik": cik, "name": j.get("name") or name, "sic": j.get("sic"),
-                "sic_text": j.get("sicDescription"), "state": biz.get("stateOrCountry"),
-                "website": (j.get("website") or "").replace("https://", "").replace("http://", "").strip("/") or None,
-                "tickers": j.get("tickers") or [],
-                "street_zip": (biz.get("street1") or "", (biz.get("zipCode") or "")[:5],
-                               biz.get("street2") or "")}  # fmt: skip
+    rest = e[len(q) :]
+    if _VEHICLE.search(" ".join(rest)):
+        return 2
+    if rest and all(w in _ENTITY_EXTRA or w in _SPONSOR_WORDS for w in rest):
+        return 1
+    return None
+
+
+def name_variants(query: str) -> list[str]:
+    """The name as given, then without a generic tail ('Lincoln Property Company' -> 'Lincoln
+    Property'), but never down to one word: 'Related Companies' must not become 'Related'."""
+    out = [query]
+    words = query.split()
+    while len(words) > 2 and words[-1].lower().strip(",.") in _GENERIC_TAIL:
+        words = words[:-1]
+        out.append(" ".join(words))
+    return list(dict.fromkeys(out))
+
+
+def _submissions(http, cik: str) -> dict | None:
+    s = http.get(
+        f"https://data.sec.gov/submissions/CIK{cik}.json", source="edgar", ttl_hours=24 * 7
+    )
+    return s.json() if s.ok else None
+
+
+def _entity(j: dict, cik: str, name: str, match: str) -> dict:
+    biz = (j.get("addresses") or {}).get("business") or {}
+    return {"cik": cik, "name": edgar_name(j.get("name") or name), "sic": j.get("sic"),
+            "sic_text": j.get("sicDescription"), "state": biz.get("stateOrCountry"),
+            "website": (j.get("website") or "").replace("https://", "").replace("http://", "").strip("/") or None,
+            "tickers": j.get("tickers") or [], "match": match,
+            "street_zip": (biz.get("street1") or "", (biz.get("zipCode") or "")[:5],
+                           biz.get("street2") or "")}  # fmt: skip
+
+
+def sec_entity(http, query: str) -> dict | None:
+    """{cik, name, sic, sic_text, state, website, match} from EDGAR's own company search, if any.
+    match = "exact" (the firm), "sponsor" (its adviser / management entity) or "family" (only its
+    funds file: two or more agree on the state; no CIK). Candidates that disagree -> no match."""
+    stale = (datetime.now(UTC).date() - timedelta(days=730)).isoformat()
+    for variant in name_variants(query):
+        r = http.get("https://efts.sec.gov/LATEST/search-index", source="edgar", ttl_hours=24 * 7,
+                     params={"keysTyped": variant})  # fmt: skip
+        if not r.ok:
+            return None
+        q = normalize_name(variant)
+        ranked: dict[int, list[tuple[str, str]]] = {0: [], 1: [], 2: []}
+        for h in r.json().get("hits", {}).get("hits", [])[:10]:
+            name = edgar_name(h["_source"]["entity"])
+            rank = match_rank(q, normalize_name(name))
+            if rank is not None:
+                ranked[rank].append((str(h["_id"]).zfill(10), name))
+        for rank, kind in ((0, "exact"), (1, "sponsor")):
+            found = []
+            for cik, name in ranked[rank][:3]:
+                j = _submissions(http, cik)
+                if not j:
+                    continue
+                recent = (j.get("filings", {}).get("recent", {}).get("filingDate") or [""])[0]
+                if recent and recent < stale:
+                    continue  # an old shell with the same name
+                found.append(_entity(j, cik, name, kind))
+            if rank == 0 and found:
+                return found[0]
+            if rank == 1 and found:
+                if len({f["state"] for f in found}) > 1:
+                    continue  # two different firms answer to this name: don't guess
+                return found[0]
+        # only fund vehicles file: their filings still show where the sponsor sits. The state most of
+        # them give (an offshore feeder's Cayman address is outvoted), if two or more agree.
+        if len(ranked[2]) >= 2:
+            us = set(STATES.values()) | {"DC"}
+            fam = [
+                _entity(j, cik, name, "family")
+                for cik, name in ranked[2][:5]
+                if (j := _submissions(http, cik))
+            ]
+            votes = Counter(f["state"] for f in fam if f["state"] in us)
+            if votes:
+                state, n = votes.most_common(1)[0]
+                if n >= 2 and n * 2 > len(fam):
+                    first = next(f for f in fam if f["state"] == state)
+                    return {
+                        **first,
+                        "cik": None,
+                        "name": variant,
+                        "sic": None,
+                        "sic_text": None,
+                        "tickers": [],
+                    }
     return None
 
 
@@ -397,7 +497,8 @@ def live(
 
     step("Checking SEC filings")
     sec = sec_entity(ctx.http, query)
-    name = sec["name"] if sec else query
+    # the firm's own SEC entity names it; a sponsor or fund-family match only lends its CIK / state
+    name = sec["name"] if sec and sec.get("match") == "exact" else query
     from tripwire.sources.edgar_universe import is_excluded
 
     tickers = (sec or {}).get("tickers") or [None]
@@ -448,7 +549,10 @@ def live(
         res.cost_usd = round(ctx.spend.claude_usd, 4)
         return res
 
-    c = Company(name=name, source="seed", cik=sec["cik"] if sec else None, domain=domain,
+    own_cik = (
+        sec["cik"] if sec and sec.get("match") == "exact" else None
+    )  # an adviser files no 8-Ks
+    c = Company(name=name, source="seed", cik=own_cik, domain=domain,
                 domain_via="given" if domain else None, hq_state=state if us else state,
                 company_type=firm_type if firm_type in cfg.fit.company_types else None,
                 sic=(sec or {}).get("sic"), street_zip=(sec or {}).get("street_zip"))  # fmt: skip
@@ -462,19 +566,23 @@ def live(
     finally:
         con.close()
     step("Reading the careers board")
+    hiring_ok = False
     try:
         hr = step_hiring(ctx, [c])[0]
-        if hr.status != "checked":
+        hiring_ok = hr.status == "checked"
+        if not hiring_ok:
             missing.append(f"hiring: {hr.reason or hr.status}")
     except SpendCapExceeded:
         missing.append("hiring: the per-lookup Claude cap was reached")
     step("Reading filings and news")
     try:
         step_events(ctx, [c])
-        for k, n in ctx.event_errors.items():
-            missing.append(f"news / filings: {k} ({n})")
+        missing += news_notes(ctx.event_errors, ctx.newsroom_status.get(c.key), domain)
     except SpendCapExceeded:
         missing.append("news / filings: the per-lookup Claude cap was reached")
+    news = ctx.newsroom_status.get(c.key)  # a public firm's news arrives as 8-K filings instead
+    checks = {"sec": sec is not None, "website": bool(domain), "hiring": hiring_ok,
+              "news": news == "read" or (news == "covered_by_8k" and not ctx.event_errors)}  # fmt: skip
     step("Scoring")
     run_dbt("run", scratch.name, select="stg_companies stg_events stg_event_signals stg_job_postings "
             "stg_hiring_checks account_fit account_signals account_signal_points account_timing "
@@ -489,7 +597,44 @@ def live(
         res.reasons.append(f"Type: {TYPE_WORDS.get(firm_type, firm_type)} ({label.reason}).")
     res.could_not_check = missing + timed_out_notes(ctx.http)
     res.cost_usd = round(ctx.spend.claude_usd, 4)
+    apply_confidence(res, checks)
     return res
+
+
+LOW_CONFIDENCE = "LOW CONFIDENCE"
+CHECK_WORDS = {
+    "sec": "SEC filings",
+    "website": "website",
+    "hiring": "job board",
+    "news": "news",
+}
+
+
+def news_notes(
+    errors: dict[str, int], newsroom_status: str | None, domain: str | None
+) -> list[str]:
+    """What couldn't be checked in filings and news: real failures only (count > 0), and a missing
+    newsroom said plainly. Items the newsroom reader dropped (too old, no date on the page) are
+    filters working, not failures, and never show here."""
+    notes = [f"news / filings: {k} ({n})" for k, n in errors.items() if n > 0]
+    if newsroom_status == "not_found":
+        notes.append(f"newsroom: no news page found on {domain}")
+    elif newsroom_status == "error":
+        notes.append("newsroom: the news page couldn't be read")
+    return notes
+
+
+def apply_confidence(res: LookupResult, checks: dict[str, bool]) -> None:
+    """When most sources couldn't be checked, no normal verdict: "LOW CONFIDENCE", saying which.
+    The score stays visible, but a WATCH built on one source of four isn't a WATCH."""
+    res.checks = checks
+    failed = [k for k, ok in checks.items() if not ok]
+    if checks and len(failed) * 2 > len(checks):
+        missing = ", ".join(CHECK_WORDS.get(k, k) for k in failed)
+        res.reasons = [
+            f"Low confidence: most sources couldn't be checked ({missing})."
+        ] + res.reasons
+        res.verdict = LOW_CONFIDENCE
 
 
 def timed_out_notes(http) -> list[str]:

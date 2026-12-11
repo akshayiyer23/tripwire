@@ -66,6 +66,50 @@ def _iso(value) -> str | None:
     return None
 
 
+_WD_LOCALE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
+_WD_NOT_SITE = {
+    "wday",
+    "job",
+    "jobs",
+    "details",
+    "login",
+    "assets",
+    "introduceyourself",
+    "apply",
+    "userhome",
+}
+
+
+def workday_board(url: str) -> tuple[str, str, str] | None:
+    """(host, tenant, site) of any Workday careers URL, or None. Handles
+      https://acme.wd5.myworkdayjobs.com/External            (tenant in the host)
+      https://acme.wd1.myworkdayjobs.com/en-US/External/job/Austin-TX/Analyst_R123
+      https://wd1.myworkdaysite.com/en-US/recruiting/acme/AcmeCareers/login   (tenant in the path)
+    plus JSON-escaped slashes, trailing junk and deep links to one job."""
+    url = url.replace("\\/", "/").rstrip("\\/ ")
+    m = re.match(
+        r"https?://([a-z0-9-]+\.(?:wd\d+\.myworkdayjobs|myworkdaysite)\.com|wd\d+\.myworkdaysite\.com)(/[^?#\s\"'<>]*)?",
+        url,
+        re.I,
+    )
+    if not m:
+        return None
+    host = m.group(1).lower()
+    parts = [x for x in (m.group(2) or "").split("/") if x]
+    parts = [x for x in parts if not _WD_LOCALE.match(x)]
+    if host.endswith(".myworkdaysite.com"):
+        if len(parts) >= 3 and parts[0].lower() == "recruiting":
+            tenant, site = parts[1], parts[2]
+        else:
+            return None
+    else:
+        tenant = host.split(".")[0]
+        site = parts[0] if parts else ""
+    if not site or site.lower() in _WD_NOT_SITE or not re.fullmatch(r"[A-Za-z0-9_-]+", site):
+        return None
+    return host, tenant, site
+
+
 def workday_posted_on(text: str | None, today: date) -> str | None:
     """'Posted Today' / 'Posted Yesterday' / 'Posted 3 Days Ago'. '30+ Days Ago' is unknown."""
     if not text:
@@ -236,10 +280,16 @@ class BoardReader:
     # -- layer 2 -------------------------------------------------------------
 
     def _workday(self, board_url):
-        p = urlparse(board_url)
-        tenant = p.netloc.split(".")[0]
-        site = [x for x in p.path.split("/") if x and not re.fullmatch(r"[a-z]{2}-[A-Z]{2}", x)][0]
-        u = f"https://{p.netloc}/wday/cxs/{tenant}/{site}/jobs"
+        board = workday_board(board_url)
+        if not board:
+            return None, board_url
+        host, tenant, site = board
+        u = f"https://{host}/wday/cxs/{tenant}/{site}/jobs"
+        link_base = (
+            f"https://{host}/recruiting/{tenant}/{site}"
+            if host.endswith(".myworkdaysite.com")
+            else f"https://{host}/{site}"
+        )
         jobs: list[Posting] = []
         total = 0
         for page in range(WORKDAY_MAX_PAGES):
@@ -256,7 +306,7 @@ class BoardReader:
                 jobs.append(
                     Posting(
                         j["title"],
-                        f"https://{p.netloc}/{site}{j.get('externalPath', '')}",
+                        f"{link_base}{j.get('externalPath', '')}",
                         u,
                         workday_posted_on(j.get("postedOn"), self.today),
                         j.get("locationsText"),

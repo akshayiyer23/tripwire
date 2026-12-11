@@ -205,7 +205,25 @@ const VERDICT_STYLE: Record<string, string> = {
   "PURSUE NOW": "bg-accent-strong text-white",
   WATCH: "bg-accent-soft text-accent",
   "NOT A FIT": "bg-surface-2 text-muted",
+  "LOW CONFIDENCE": "border border-warn text-warn",
 };
+
+const CHECK_LABEL: Record<string, string> = { sec: "SEC filings", website: "Website", hiring: "Job board", news: "News" };
+
+function Checks({ checks }: { checks: NonNullable<LookupResult["checks"]> }) {
+  const keys = Object.keys(CHECK_LABEL).filter((k) => k in checks);
+  if (!keys.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="text-faint">Sources:</span>
+      {keys.map((k) => (
+        <span key={k} className={`rounded px-1.5 py-0.5 ${checks[k as keyof typeof checks] ? "bg-surface-2 text-text" : "border border-border text-faint line-through"}`}>
+          {CHECK_LABEL[k]} {checks[k as keyof typeof checks] ? "checked" : "not checked"}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function LookupView({ r }: { r: LookupResult }) {
   return (
@@ -226,6 +244,7 @@ export function LookupView({ r }: { r: LookupResult }) {
           ) : null}
         </div>
       </div>
+      {r.checks ? <Checks checks={r.checks} /> : null}
       {r.reasons.length ? (
         <ul className="list-disc space-y-1 pl-5 text-sm">
           {r.reasons.map((x, i) => <li key={i}>{x}</li>)}

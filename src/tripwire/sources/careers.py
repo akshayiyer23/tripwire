@@ -12,6 +12,7 @@ from urllib.parse import urljoin, urlparse
 
 from tripwire.http import HttpClient, Response
 from tripwire.robots import Robots
+from tripwire.sources.job_boards import workday_board
 
 COMMON_PATHS = (
     "/careers",
@@ -50,8 +51,9 @@ ATS_PATTERNS: list[tuple[str, str]] = [
     ("jazzhr", r"//([a-z0-9-]+)\.applytojob\.com"),
     ("rippling", r"ats\.rippling\.com/([A-Za-z0-9_-]+)"),
     (
+        # any Workday careers URL (also JSON-escaped "https:\/\/..."); workday_board() reads it
         "workday",
-        r"(https?://[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?[A-Za-z0-9_-]+)",
+        r"(https?:(?:\\?/){2}(?:[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com|wd\d+\.myworkdaysite\.com)(?:\\?/[A-Za-z0-9_.%-]+){1,6})",
     ),
     (
         "ukg",
@@ -114,6 +116,16 @@ def detect_ats(text: str) -> list[tuple[str, str]]:
             continue
         for m in re.finditer(rx, text):
             ident = m.group(1).replace("&amp;", "&")
+            if platform == "workday":
+                board = workday_board(ident)
+                if not board:
+                    continue  # a logo or login link without a site name: keep looking
+                host, tenant, site = board
+                ident = (
+                    f"https://{host}/recruiting/{tenant}/{site}"
+                    if host.startswith("wd")
+                    else f"https://{host}/{site}"
+                )
             if ident.lower() in _BAD_SLUGS:
                 continue
             if platform == "icims" and _BAD_ICIMS.search(ident):

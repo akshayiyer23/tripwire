@@ -22,6 +22,11 @@ import httpx
 # Everyone else (company sites, job boards): 1 request per second per host.
 RATE_LIMITS = {"sec.gov": 8.0}
 DEFAULT_RATE = 1.0
+# Hosts that rate-limit hard (HTTP 429 on a second request within a second or two). This is a
+# ceiling every run respects, whatever rates it asks for; all of a vendor's tenants share it.
+SLOW_HOSTS = {"myworkdayjobs.com": 0.5, "myworkdaysite.com": 0.5}
+# A 429 without Retry-After waits this long before retry n (n = 0, 1, 2): 5, 10, 20 s.
+RATE_LIMITED_BACKOFF_S = 5.0
 # Statuses worth caching: success, and "not found" (e.g. "this company has no Greenhouse board").
 CACHEABLE = {200, 404}
 # A server error that survived the retries is remembered for ERROR_TTL_HOURS, so a rerun doesn't
@@ -62,7 +67,7 @@ class Response:
 
 def _host_group(url: str) -> str:
     host = httpx.URL(url).host
-    for group in RATE_LIMITS:
+    for group in (*RATE_LIMITS, *SLOW_HOSTS):
         if host == group or host.endswith("." + group):
             return group
     return host
@@ -78,7 +83,10 @@ class _RateLimiter:
         self._guard = threading.Lock()
 
     def wait(self, group: str) -> None:
-        interval = 1.0 / self._limits.get(group, DEFAULT_RATE)
+        rate = self._limits.get(group, DEFAULT_RATE)
+        if group in SLOW_HOSTS:
+            rate = min(rate, SLOW_HOSTS[group])
+        interval = 1.0 / rate
         with self._guard:
             lock = self._locks.setdefault(group, threading.Lock())
         with lock:
@@ -272,6 +280,9 @@ class HttpClient:
                 retry_after = resp.headers.get("Retry-After", "")
                 if retry_after.isdigit():
                     time.sleep(min(int(retry_after), 30))
+                    continue
+                if resp.status_code == 429:  # rate-limited: a short pause just gets another 429
+                    time.sleep(RATE_LIMITED_BACKOFF_S * 2**attempt)
                     continue
             time.sleep(2**attempt)
         raise RuntimeError(f"Request failed after retries: {method} {url}") from last_exc

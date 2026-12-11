@@ -55,6 +55,9 @@ class RunContext:
         )
         self.hiring_results: list[HiringResult] = []
         self.event_errors: dict[str, int] = {}
+        self.newsroom_status: dict[
+            str, str
+        ] = {}  # company key -> read | not_found | no_domain | error
 
 
 def company_rows(ctx: RunContext, companies: list[Company]) -> list[tuple]:
@@ -276,8 +279,10 @@ def step_events(ctx: RunContext, companies: list[Company]) -> dict:
         db.insert(con, "bronze.raw_events", db.EVENT_COLUMNS + ("weight_factor",), rows)
     finally:
         con.close()
-    ctx.event_errors = dict(collector.errors)
-    return {"events": len(events), **{f"events_{k}": v for k, v in collector.errors.items()}}
+    ctx.event_errors = {k: n for k, n in collector.errors.items() if n}
+    ctx.newsroom_status = dict(collector.newsroom)
+    counts = {**collector.errors, **collector.dropped}
+    return {"events": len(events), **{f"events_{k}": v for k, v in counts.items()}}
 
 
 def write_companies(ctx: RunContext, companies: list[Company]) -> None:

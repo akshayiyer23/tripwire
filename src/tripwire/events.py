@@ -44,7 +44,12 @@ class EventCollector:
         self.llm = llm
         self.robots = Robots(http)
         self.today = datetime.now(UTC).date()
-        self.errors: Counter[str] = Counter()
+        self.errors: Counter[str] = Counter()  # real failures: a page or call that broke
+        # Items the newsroom reader dropped because they couldn't be verified on the page (too old,
+        # no date, headline not found). Filters doing their job, not failures; only counts > 0.
+        self.dropped: Counter[str] = Counter()
+        # company key -> read | not_found | no_domain | error | covered_by_8k (a public firm)
+        self.newsroom: dict[str, str] = {}
 
     def _safe(self, fn, c: Company) -> list[Event]:
         try:
@@ -65,13 +70,18 @@ class EventCollector:
 
     def _newsroom(self, c: Company) -> list[Event]:
         if not (self.llm and c.domain):
+            self.newsroom[c.key] = "no_domain"
             return []
+        self.newsroom[c.key] = "error"  # until it's read; an exception leaves it here
         page = newsroom.find_newsroom(self.http, self.robots, c.domain)
         if not page:
+            self.newsroom[c.key] = "not_found"
             return []
         items, dropped = newsroom.read_newsroom(self.llm, page[1], page[0], c.name, self.today)
+        self.newsroom[c.key] = "read"
         for reason, n in dropped.items():
-            self.errors[f"newsroom_{reason}"] += n
+            if n:
+                self.dropped[f"newsroom_{reason}"] += n
         return [
             Event(
                 c.key,
@@ -127,6 +137,9 @@ class EventCollector:
             if (not c.cik and src.newsroom_private) or (c.cik and src.newsroom_public)
         ]
         jobs.append(("newsroom", news_targets))
+        for c in companies:  # a public firm's press releases arrive as 8-K filings instead
+            if c.cik and not src.newsroom_public:
+                self.newsroom[c.key] = "covered_by_8k"
         fns = {"edgar": self._edgar, "form_d": self._form_d, "newsroom": self._newsroom}
         events: list[Event] = []
         with ThreadPoolExecutor(8) as pool:
