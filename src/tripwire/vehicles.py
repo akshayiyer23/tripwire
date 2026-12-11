@@ -18,6 +18,7 @@ import re
 DST_SPONSORS = {
     "jllx": "LaSalle Investment Management",  # JLL Exchange, LaSalle's DST program
     "cs1031": "Capital Square",
+    "bxrex": "Blackstone",  # Blackstone Real Estate Exchange, Blackstone's DST program
 }
 
 _DST = re.compile(r"\bD\.?S\.?T\.?\b|\bdelaware statutory trust\b|\bST,?\s+(?:LLC|L\.L\.C\.)", re.I)
@@ -39,11 +40,21 @@ _FIRM_WORDS = re.compile(
 _LEGAL_TAIL = re.compile(r"[,\s]+(?:L\.?L\.?C\.?|L\.?P\.?|LTD\.?|INC\.?|CORP\.?)\s*$", re.I)
 
 
+# "2601 Elliott Ave REIT, LLC": a building, whatever the legal wrapper says
+_STREET_ADDRESS = re.compile(
+    r"^\d+[a-z]?\s+(?:[NSEW]\.?\s+)?\S+(?:\s+\S+)?\s+"
+    r"(?:ave|avenue|st|street|rd|road|blvd|boulevard|dr|drive|ln|lane|way|pkwy|parkway|ct|court|pl|place|hwy|highway|sq|square)\b",
+    re.I,
+)
+
+
 def single_asset_reason(name: str) -> str | None:
     """Why a Form D issuer is one property rather than a firm or fund, or None."""
     n = (name or "").strip()
     if _DST.search(n):
         return "a DST (a single-property 1031 vehicle)"
+    if _STREET_ADDRESS.match(n):
+        return "named after a street address (one property)"
     core = n
     while _LEGAL_TAIL.search(core):
         core = _LEGAL_TAIL.sub("", core).strip()

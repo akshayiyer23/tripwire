@@ -9,7 +9,10 @@
                 regexp_replace(
                     regexp_replace(
                         regexp_replace(
-                            regexp_extract({{ headline }}, '^(.+?) (launched|raised|has raised|opened|updated) ', 1),
+                            -- EDGAR's state tag first: "Sunrise Income Fund, LLC\DE" -> "..., LLC"
+                            regexp_replace(
+                                regexp_extract({{ headline }}, '^(.+?) (launched|raised|has raised|opened|updated) ', 1),
+                                '\s*[\\/][A-Z]{2}/?$', ''),
                             -- "(Parallel-A)", "(Cayman Feeder)"
                             '\s*\((parallel|feeder|offshore|onshore|cayman|blocker|aiv|master)[^)]*\)', '', 'gi'),
                         -- "Cayman Feeder", "Offshore", "Parallel-B"

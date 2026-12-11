@@ -223,9 +223,19 @@ def display_name(company: str) -> str:
     name = company.strip()
     while _LEGAL.search(name):
         name = _LEGAL.sub("", name).strip().rstrip(",")
+    if name.upper() in _FULL_NAMES:
+        return _FULL_NAMES[name.upper()]
     if name.isupper():
         name = " ".join(_word_case(w) for w in name.split())
     return name
+
+
+# Names whose punctuation an SEC name drops ("ALEXANDERS INC", "MID AMERICA ..."): no casing rule
+# can put a hyphen or an apostrophe back.
+_FULL_NAMES = {
+    "MID AMERICA APARTMENT COMMUNITIES": "Mid-America Apartment Communities (MAA)",
+    "ALEXANDERS": "Alexander's",
+}
 
 
 # Acronyms an all-caps SEC name may hold that the no-vowel rule can't spot (it has a vowel).
@@ -235,7 +245,7 @@ _NAME_ACRONYMS = {"AMH", "EPR", "CBRE", "REIT", "REITS", "DPEG", "BSR", "IIP", "
 
 _SHORT_WORDS = {"the", "and", "of", "for", "sun", "one", "two", "new", "oak", "bay", "sky", "red", "air",
                 "sea", "far", "big", "top", "key", "ark", "elm", "ivy", "gem", "ace", "all", "art", "go",
-                "us", "at", "by", "in", "on", "to", "co", "inc", "net", "lab", "pac", "via"}  # fmt: skip
+                "us", "at", "by", "in", "on", "to", "co", "inc", "net", "lab", "pac", "via", "mid"}  # fmt: skip
 
 
 # Brands with a capital inside the word; an all-caps SEC name can't show it.

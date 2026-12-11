@@ -25,13 +25,13 @@ import time
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel
 
 from tripwire import db
 from tripwire.config import Config, normalize_name
-from tripwire.geo import STATES
+from tripwire.geo import NON_US, STATES, find_place
 from tripwire.html_text import html_to_text
 from tripwire.http import HttpClient
 from tripwire.llm.classify_firms import FirmLabel, classify
@@ -428,7 +428,9 @@ _TICKERS: dict[str, str] | None = None
 
 # Strategies that aren't real estate. A Form D pooled fund counts as real estate only if its name
 # says so (or its filing industry is a real estate one); the rest are "other" funds.
-_LENDING_FUND = re.compile(r"\b(?:lending|loans?|debt|credit|mortgage|bridge loan|finance)\b", re.I)
+_LENDING_FUND = re.compile(
+    r"\b(?:lending|lenders?|loans?|debt|credit|mortgage|bridge loan|finance)\b", re.I
+)
 _ACCESS = re.compile(r"\baccess fund\b|\bfeeder fund spc\b|\bofferings? platform\b", re.I)
 
 
@@ -484,6 +486,145 @@ def rule_reject(c: Candidate, min_offering: float) -> str | None:
     return None
 
 
+# -- names and checks that also run on firms already accepted ---------------------------------------
+
+# where a fund's name stops naming its sponsor: "Grey Oaks Multifamily Capital | Fund I"
+_NAME_STOP = re.compile(
+    r"^(?:fund|funds|reits?|income|opportunit\w*|value|value-add|core|core-plus|coreplus|tax|evergreen|op|"
+    r"dst|series|portfolio|lenders?|loans?|spv|master|feeder|parallel|offshore|onshore|aiv|co-investment|"
+    r"coinvest|employee|u\.?s\.?|us|apartments?|\d+[a-z]?|[ivx]{1,5}|[a-z]|llc|l\.?l\.?c\.?|lp|l\.?p\.?|"
+    r"inc|ltd|trust)$",
+    re.I,
+)
+# words a sponsor's own name ends with: "Reverence Capital Partners", "Specialized Multifamily Partners"
+_SPONSOR_END = {"partners", "capital", "advisors", "advisers", "management", "group", "investments",
+                "investment", "properties", "realty", "residential", "holdings", "ventures", "company",
+                "companies"}  # fmt: skip
+_GENERIC_FIRST = {
+    "american",
+    "national",
+    "us",
+    "u.s.",
+    "the",
+    "united",
+    "global",
+    "diversified",
+    "strategic",
+}
+_NOT_CRE_LAND = re.compile(r"\b(?:farmland|timberland|timber|agricultur\w*|vineyards?)\b", re.I)
+# a name that is a vehicle, a manager entity or a cut-off key rather than a firm
+_VEHICLE_NAME = re.compile(
+    r"\bmanager\b|\bfund\b|\bdst\b|\bportfolio\b|\bevergreen\b|\s-\s|\\|\b(?:[ivx]{2,5})\b|\d", re.I
+)
+
+
+def _clean_issuer(name: str) -> str:
+    name = re.sub(
+        r"\s*[\\/][A-Z]{2}/?\s*$", "", name.strip()
+    )  # EDGAR's state tag: "LLC\DE", "/DE/"
+    name = re.sub(r"\(.*?\)", " ", name)
+    return name.replace(",", " ")
+
+
+def _case(word: str) -> str:
+    return (
+        word.capitalize() if word.isupper() and len(word) > 4 else word
+    )  # "EVERVIEW" -> "Everview"
+
+
+def sponsor_from_fund(fund: str) -> str | None:
+    """The sponsor's name inside a fund's legal name: up to where the fund part starts, and past
+    the sponsor's own closing word if it has one.
+    'Cohen & Steers Income Opportunities REIT, Inc.' -> 'Cohen & Steers';
+    'Reverence Capital Partners Real Estate Solutions Fund I' -> 'Reverence Capital Partners';
+    'Town Lane Real Estate Opportunities Fund II-A LP' -> 'Town Lane'."""
+    toks = _clean_issuer(fund).split()
+    cut = next(
+        (k for k, t in enumerate(toks) if k >= 1 and _NAME_STOP.match(t.strip(".,"))), len(toks)
+    )
+    pre = toks[:cut]
+    end = next(
+        (k for k, t in enumerate(pre) if k >= 1 and t.lower().strip(".,") in _SPONSOR_END), None
+    )
+    if end is not None:
+        while end + 1 < len(pre) and pre[end + 1].lower().strip(".,") in _SPONSOR_END:
+            end += 1
+        pre = pre[: end + 1]
+    elif len(pre) >= 4 and [t.lower() for t in pre[-2:]] == ["real", "estate"]:
+        pre = pre[:-2]  # "Town Lane Real Estate" -> "Town Lane", but "Doliver Real Estate" stays
+    name = " ".join(_case(t) for t in pre).strip(" -,&")
+    return name or None
+
+
+def name_from_funds(key: str, funds: list[str]) -> str | None:
+    """The firm's name from its funds (single-property vehicles don't count): one that ends with a
+    sponsor word if any, else the most common. None when no fund's name starts with the firm's key
+    (the funds belong to someone else), or the name starts with a generic word."""
+    first = key.split()[0]
+    named = [n for f in funds if (n := sponsor_from_fund(f)) and n.lower().startswith(first)]
+    # a single-property vehicle isn't the firm, but its name still votes for what the firm is called
+    names = [
+        n
+        for f in funds
+        if not single_asset_reason(f)
+        and (n := sponsor_from_fund(f))
+        and n.lower().startswith(first)
+    ]
+    if not names:
+        return None
+    best = max(
+        names,
+        key=lambda n: (n.split()[-1].lower() in _SPONSOR_END, named.count(n), -len(n.split())),
+    )
+    return None if best.split()[0].lower() in _GENERIC_FIRST else best
+
+
+def recheck(
+    key: str, name: str, funds: list[str], has_cik: bool, has_domain: bool
+) -> tuple[str, str, str]:
+    """(status, reason, name to show) for a discovered firm under today's rules. status is
+    accepted | review | rejected; name may be improved from its funds' names."""
+    if has_cik:  # a company that files its own 8-Ks is the firm; its funds and DST programs aren't
+        if _NOT_CRE_LAND.search(name):
+            return "rejected", "not commercial real estate: farmland or timber", name
+        if find_place(name)[0] == NON_US:
+            return "rejected", "non-US: the firm invests outside the US", name
+        return "accepted", "", name
+    # judge the funds that carry the firm's name; others grouped in by a shared address only lend
+    # evidence ("TPG Japan Realty Value II" is the firm here, not a TPG fund filed from the same office)
+    words = key.split()
+    own = [
+        f
+        for f in funds
+        if all(w in _clean_issuer(f).lower().replace("-", " ").split() for w in words)
+    ] or funds
+    real = [f for f in own if not single_asset_reason(f)]
+    if own and not real:
+        return "rejected", f"single-asset vehicles only: {single_asset_reason(own[0])}", name
+    if real and sum(bool(_NOT_CRE_LAND.search(f)) for f in real) * 2 > len(real):
+        return "rejected", "not commercial real estate: farmland or timber", name
+    # a regional vehicle shown as a firm ("TPG Japan Realty Value II") is non-US; a US sponsor with a
+    # Luxembourg or Europe feeder is still a US sponsor (the sponsor's HQ decides), so the firm's own
+    # name has to be the foreign one too
+    places = [find_place(f)[0] for f in real]
+    if real and find_place(name)[0] == NON_US and all(pl == NON_US for pl in places):
+        return "rejected", "non-US: a fund investing outside the US, not a US firm", name
+    lending = sum(bool(_LENDING_FUND.search(f)) for f in real)
+    if real and lending == len(real):
+        return "rejected", "lender-only: every fund it filed lends", name
+    if real and lending * 3 >= len(real):
+        return "review", f"mixed: {lending} of {len(real)} funds lend", name
+    shown = name
+    if not has_cik and (len(name.split()) == 1 or _VEHICLE_NAME.search(name)):
+        better = name_from_funds(key, funds)
+        if not better:
+            return "review", f"no clear firm name (filed as {name!r})", name
+        shown = better
+    if len(shown.split()) == 1 and not (has_cik or has_domain):
+        return "review", f"only a one-word name ({shown!r}) and no website to confirm it", shown
+    return "accepted", "", shown
+
+
 def facts_for(c: Candidate, homepage: str = "") -> str:
     """What the classifier sees: company-level facts only (no people)."""
     parts = [f"Name: {c.name}"]
@@ -520,6 +661,12 @@ def decide(c: Candidate, label: FirmLabel | None, cfg: Config) -> None:
         c.status, c.reason = "rejected", f"non-US: {label.reason}"
     elif label.firm_type in d.accept_types and label.confidence >= d.accept_confidence:
         c.status, c.reason = "accepted", f"{kind}: {label.reason}"
+        status, why, shown = recheck(
+            c.key, c.name, [v.name for v in c.vehicles], bool(c.cik), bool(c.domain)
+        )
+        if status != "accepted":
+            c.status, c.reason = status, why
+        c.name = shown
     elif label.firm_type in d.accept_types or label.firm_type == "unclear":
         c.status, c.reason = "review", f"{kind}, confidence {label.confidence:.2f}: {label.reason}"
     elif label.confidence < 0.5:
@@ -787,6 +934,71 @@ def save(cfg: Config, run_id: str, f: Funnel) -> None:
                    "vehicles", "max_offering", "first_seen", "needs_domain"), rows)  # fmt: skip
     finally:
         con.close()
+
+
+def rejudge(cfg: Config) -> list[tuple[str, str, str, str]]:
+    """Today's rules on firms already accepted: better names (a display override, so the firm's
+    stored signals stay attached) and verdicts that changed (a new row: the latest verdict wins).
+    Returns [(old name, new status, name shown, why)] for every firm that changed."""
+    from tripwire.models import Company
+
+    con = db.connect(DB_PATH, read_only=True)
+    try:
+        rows = con.execute(
+            """select candidate_key, name, cik, domain, domain_via, hq_state, firm_type, confidence, sources,
+                      evidence_urls, vehicles, max_offering, first_seen
+               from bronze.raw_discovered where config_name = ?
+               qualify row_number() over (partition by candidate_key order by seen_at desc) = 1
+                   and status = 'accepted'""",
+            [cfg.name],
+        ).fetchall()
+    finally:
+        con.close()
+    run_id = f"rejudge-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
+    verdicts, brands, changed = [], [], []
+    for (
+        key,
+        name,
+        cik,
+        domain,
+        via,
+        state,
+        ftype,
+        conf,
+        sources,
+        urls,
+        vehicles,
+        offering,
+        first,
+    ) in rows:
+        status, why, shown = recheck(key, name, list(vehicles or []), bool(cik), bool(domain))
+        if status != "accepted":
+            verdicts.append((run_id, cfg.name, key, name, cik, domain, via, state, ftype, conf, status,
+                             f"rechecked: {why}", sources, urls, vehicles, offering, first, False))  # fmt: skip
+            changed.append((name, status, shown, why))
+        elif shown != name:
+            company_key = Company(name=name, source="discovery", cik=cik, domain=domain).key
+            brands.append(
+                (
+                    cfg.name,
+                    company_key,
+                    "brand_name",
+                    shown,
+                    "discovery",
+                    "named from its funds' filings",
+                )
+            )
+            changed.append((name, "renamed", shown, ""))
+    con = db.connect(DB_PATH)
+    try:
+        db.insert(con, "bronze.raw_overrides", db.OVERRIDE_COLUMNS, brands)
+        db.insert(con, "bronze.raw_discovered",
+                  ("run_id", "config_name", "candidate_key", "name", "cik", "domain", "domain_via",
+                   "hq_state", "firm_type", "confidence", "status", "reason", "sources", "evidence_urls",
+                   "vehicles", "max_offering", "first_seen", "needs_domain"), verdicts)  # fmt: skip
+    finally:
+        con.close()
+    return changed
 
 
 def accepted_companies(cfg: Config):

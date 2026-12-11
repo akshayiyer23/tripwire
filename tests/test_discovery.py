@@ -84,7 +84,7 @@ def lab(kind, conf=0.9, us=True, sponsor=None):
 
 def test_fit_decision_brokers_and_non_cre_rejected_low_confidence_reviewed():
     def status(label):
-        c = Candidate("x", "X")
+        c = Candidate("xylo", "Xylo Partners")  # a one-word name with no website goes to review
         decide(c, label, CFG)
         return c.status, c.reason
 

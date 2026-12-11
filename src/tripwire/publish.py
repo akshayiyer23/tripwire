@@ -469,9 +469,9 @@ PUBLIC_TABLES = {
     "backtest": ("horizon_days", "upsert"),
     "eval_summary": ("metric", "upsert"),
     "runs": ("run_id", "upsert"),
-    "source_health": ("source", "upsert"),
-    "weights": ("signal_type", "upsert"),
-    "site_stats": ("key", "upsert"),
+    "source_health": ("source", "sync"),
+    "weights": ("signal_type", "sync"),
+    "site_stats": ("key", "sync"),
 }
 PRIVATE_TABLES = {
     "room_accounts": ("firm_id", "truncate"),
@@ -547,6 +547,12 @@ def client() -> Supabase:
     return Supabase(s.supabase_url, s.supabase_service_role_key.get_secret_value())
 
 
+def sync_filter(keys: list) -> str:
+    """PostgREST filter for "not one of these keys", each quoted (keys hold ':' and spaces)."""
+    quoted = ",".join('"' + str(k).replace("\\", "\\\\").replace('"', '\\"') + '"' for k in keys)
+    return f"not.in.({quoted})"
+
+
 def push(p: Payload, private: bool = False) -> None:
     sb = client()
     tables = PRIVATE_TABLES if private else PUBLIC_TABLES
@@ -565,6 +571,9 @@ def push(p: Payload, private: bool = False) -> None:
             sb.upsert(table, rows, schema, on_conflict=pk)
             if mode == "replace":  # rows from earlier publishes go only after the new ones are in
                 sb.delete(table, {"publish_id": f"neq.{p.publish_id}"})
+            elif mode == "sync" and rows:  # a row this publish no longer has (a source dropped from
+                # the report, say) is removed; an empty publish never wipes the table
+                sb.delete(table, {pk: sync_filter([r[pk] for r in rows])}, schema)
 
 
 def preview(p: Payload, private: bool = False) -> Path:

@@ -449,6 +449,18 @@ def lookups_run_daily(limit: int = typer.Option(10, help="At most this many per 
     console.print(f"Queued lookups: {done} done, {failed} failed.")
 
 
+@app.command(name="discover:rejudge")
+def discover_rejudge(config: str = ConfigOpt) -> None:
+    """Today's discovery rules on firms already accepted: rename from their funds' filings, and move
+    vehicles, single-property, lender, farmland and non-US entries out. Then rebuild the universe."""
+    from tripwire.discovery import rejudge
+
+    for old, status, shown, why in rejudge(load_config(config)):
+        console.print(
+            f"{old!r}: {status}" + (f" -> {shown!r}" if status == "renamed" else f" ({why})")
+        )
+
+
 @app.command(name="discover:reset")
 def discover_reset(config: str = ConfigOpt) -> None:
     """Forget all discovered firms (to re-judge them under new rules) and rebuild dbt."""

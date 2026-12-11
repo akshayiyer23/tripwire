@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tripwire.config import Config, Exclusion, normalize_name
+from tripwire.geo import STATES
 from tripwire.http import HttpClient
 from tripwire.models import Company
 
@@ -217,6 +218,24 @@ def build_universe(config: Config, http: HttpClient, *, pilot: bool = False) -> 
     for c in merged.values():
         (excluded if is_excluded(c, config.universe.exclude) else kept).append(c)
 
+    # 4b) US firms only. EDGAR's SIC list leaves the state blank for a foreign filer (Granite REIT,
+    #     Toronto); its company record says where the business address is.
+    us = set(STATES.values()) | {"DC", "PR"}
+    non_us = 0
+    for c in [c for c in kept if c.source == "edgar" and not c.hq_state and c.cik]:
+        r = http.get(
+            f"https://data.sec.gov/submissions/CIK{c.cik}.json", source="edgar", ttl_hours=24 * 7
+        )
+        if not r.ok:
+            continue
+        biz = (r.json().get("addresses") or {}).get("business") or {}
+        where = (biz.get("stateOrCountry") or "").upper()
+        if where in us:
+            c.hq_state = where
+        elif where or biz.get("isForeignLocation"):  # a foreign address has no state, just a flag
+            kept.remove(c)
+            non_us += 1
+
     # 5) Pilot: the first N seed rows, in file order, topped up with EDGAR rows if needed.
     if pilot:
         n = config.output.pilot_size
@@ -232,5 +251,6 @@ def build_universe(config: Config, http: HttpClient, *, pilot: bool = False) -> 
         "merged": len(merged),
         "excluded": len(excluded),
         "kept": len(kept),
+        "non_us": non_us,
     }
     return UniverseResult(companies=kept, excluded=excluded, stats=stats)

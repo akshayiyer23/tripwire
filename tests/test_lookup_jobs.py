@@ -26,7 +26,9 @@ class FakeRest:
         return True
 
     def get(self, url, params=None, **kw):
-        return Resp([dict(r) for r in self.rows if self._match(r, params or {})])  # copies, like HTTP
+        return Resp(
+            [dict(r) for r in self.rows if self._match(r, params or {})]
+        )  # copies, like HTTP
 
     def post(self, url, json=None, **kw):
         self.rows.append(dict(json))
