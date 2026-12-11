@@ -11,6 +11,7 @@ mentions the firm in its text does not.
 from __future__ import annotations
 
 import json
+import os
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -257,7 +258,14 @@ def filings_at_address(
     if not number or not core or not zipc:
         return []
     out = []
-    for hit in _search(http, core, today, days):
+    hits = sorted(
+        _search(http, core, today, days),
+        key=lambda h: h["_source"].get("file_date", ""),
+        reverse=True,
+    )
+    # each candidate costs a document fetch to confirm the address: newest first, and a lookup stops
+    # at its cap (a busy street gets hundreds of hits)
+    for hit in hits[: form_d_max_filings()]:
         src = hit["_source"]
         cik = (src.get("ciks") or [""])[0]
         accession = hit["_id"].split(":")[0]
@@ -293,6 +301,14 @@ def _target(offering: int | None) -> str:
     return "target undisclosed" if offering is None else f"{_money(offering)} target"
 
 
+def form_d_max_filings() -> int:
+    """All filings in the window by default; the lookup worker sets a cap."""
+    try:
+        return max(1, int(os.environ.get("TRIPWIRE_FORM_D_MAX_FILINGS", "100000")))
+    except ValueError:
+        return 100000
+
+
 def company_events(
     http: HttpClient, c: Company, today: date, days: int = WINDOW_DAYS
 ) -> list[Event]:
@@ -304,6 +320,9 @@ def company_events(
         extra = [f for f in filings_at_address(http, c.street_zip, today, days) if f[1] not in have]
         by_address = {f[1] for f in extra}
         filings += extra
+    # newest first; a lookup reads only the newest few (TRIPWIRE_FORM_D_MAX_FILINGS), since at one
+    # SEC request a second a big sponsor's dozens of fund filings would outlast the lookup
+    filings = sorted(filings, key=lambda f: f[3] or "", reverse=True)[: form_d_max_filings()]
     for cik, accession, form, filed, by_brand in filings:
         r = http.get(doc_url(cik, accession), source="edgar", ttl_hours=None)
         if not r.ok:

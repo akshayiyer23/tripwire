@@ -410,3 +410,34 @@ def test_the_worker_bounds_workday_for_lookups():
     from tripwire import worker
 
     assert worker.LOOKUP_ENV["TRIPWIRE_WORKDAY_MAX_PAGES"] == "12"
+
+
+def test_a_lookup_confirms_only_the_newest_filings_at_an_office(monkeypatch):
+    from datetime import date
+
+    from tripwire.sources import form_d
+
+    monkeypatch.setenv("TRIPWIRE_FORM_D_MAX_FILINGS", "3")
+    hits = [
+        {
+            "_id": f"000{i}:x",
+            "_source": {"ciks": ["1"], "file_date": f"2026-0{i % 9 + 1}-01", "form": "D"},
+        }
+        for i in range(40)
+    ]
+    monkeypatch.setattr(form_d, "_search", lambda http, q, today, days: hits)
+    fetched = []
+
+    class Http:
+        def get(self, url, **kw):
+            fetched.append(url)
+            return Response(404, "", url, False)
+
+    form_d.filings_at_address(Http(), ("465 Meeting Street", "29403"), date(2026, 12, 1))
+    assert len(fetched) == 3  # not 40 document fetches
+
+
+def test_the_worker_caps_form_d_for_lookups():
+    from tripwire import worker
+
+    assert worker.LOOKUP_ENV["TRIPWIRE_FORM_D_MAX_FILINGS"] == "25"
